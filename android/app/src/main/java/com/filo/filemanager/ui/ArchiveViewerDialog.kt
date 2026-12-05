@@ -152,7 +152,7 @@ fun ArchiveViewerDialog(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
             ) {
-                Text("Extract", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.extract_archive), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

@@ -148,7 +148,7 @@ fun SiftApp(
         if (state.showMegaPopup) {
             if (state.isMegaAuthenticated) {
                 ExpressiveConfirmationSheet(
-                    title = "Log out of Mega?",
+                    title = stringResource(R.string.dlg_logout_mega),
                     subtitle = state.megaAccountEmail ?: "Connected account",
                     confirmLabel = stringResource(R.string.logout_action),
                     cancelLabel = stringResource(R.string.cancel),
@@ -492,7 +492,7 @@ fun DrawerContent(
 
         if (state.isGoogleDriveAuthenticated) {
             ExpressiveConfirmationSheet(
-                title = "Log out of Google Drive?",
+                title = stringResource(R.string.dlg_logout_drive),
                 subtitle = state.googleDriveAccountEmail ?: "Connected account",
                 confirmLabel = stringResource(R.string.logout_action),
                 cancelLabel = stringResource(R.string.cancel),
@@ -517,7 +517,7 @@ fun DrawerContent(
         if (showDropboxPopup) {
             if (state.isDropboxAuthenticated) {
                 ExpressiveConfirmationSheet(
-                    title = "Log out of Dropbox?",
+                    title = stringResource(R.string.dlg_logout_dropbox),
                     subtitle = state.dropboxAccountEmail ?: "Connected account",
                     confirmLabel = stringResource(R.string.logout_action),
                     cancelLabel = stringResource(R.string.cancel),
@@ -681,7 +681,7 @@ fun MainContent(
     LaunchedEffect(state.isPasteComplete) {
         if (state.isPasteComplete) {
             val fileCount = state.clipboardPaths.size
-            snackbarHostState.showSnackbar("Pasted $fileCount item(s) into ${capturedTargetFolderName ?: "folder"}")
+            snackbarHostState.showSnackbar(context.getString(R.string.dlg_pasted_items, fileCount, capturedTargetFolderName ?: context.getString(R.string.common_folder)))
             capturedTargetFolderName = null
         }
     }
@@ -1449,7 +1449,7 @@ fun MainContent(
                         containerColor = colors.container,
                         title = {
                             Text(
-                                "Downgrade Warning",
+                                stringResource(R.string.dlg_downgrade_warning),
                                 fontFamily = LocalAppFont.current,
                                 fontWeight = FontWeight.SemiBold,
                                 color = roseFg
@@ -1457,7 +1457,7 @@ fun MainContent(
                         },
                         text = {
                             Text(
-                                "Android OS strictly forbids downgrading most apps to prevent security vulnerabilities.\n\nTo install this older version, the currently installed app MUST be completely uninstalled first, WHICH WILL PERMANENTLY DELETE ALL ITS DATA.\n\nWould you like to proceed with a clean downgrade (wipes data)?",
+                                stringResource(R.string.dlg_downgrade_msg),
                                 fontFamily = LocalAppFont.current,
                                 color = colors.muted
                             )
@@ -1471,7 +1471,7 @@ fun MainContent(
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = roseBg, contentColor = roseFg)
                             ) {
-                                Text("Wipe Data & Downgrade", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.dlg_wipe_and_downgrade), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         dismissButton = {
@@ -1479,7 +1479,7 @@ fun MainContent(
                                 showDowngradeWarningSingle = false
                                 onAction(com.filo.filemanager.AppAction.SilentInstallApk(selectedApks.first().path, downgrade = true, forceUninstall = false))
                             }) {
-                                Text("Try Keeping Data (May Fail)", fontFamily = LocalAppFont.current, color = colors.muted)
+                                Text(stringResource(R.string.dlg_try_keep_data), fontFamily = LocalAppFont.current, color = colors.muted)
                             }
                         }
                     )
@@ -1494,7 +1494,7 @@ fun MainContent(
                         containerColor = colors.container,
                         title = {
                             Text(
-                                "Batch Downgrade Warning",
+                                stringResource(R.string.dlg_downgrade_batch_title),
                                 fontFamily = LocalAppFont.current,
                                 fontWeight = FontWeight.SemiBold,
                                 color = roseFg
@@ -1502,7 +1502,7 @@ fun MainContent(
                         },
                         text = {
                             Text(
-                                "Android OS strictly forbids downgrading most apps. To install older versions, the currently installed apps MUST be completely uninstalled first, WHICH WILL PERMANENTLY DELETE ALL THEIR DATA.\n\nWould you like to proceed with a clean downgrade for all selected apps (wipes data)?",
+                                stringResource(R.string.dlg_downgrade_batch_msg),
                                 fontFamily = LocalAppFont.current,
                                 color = colors.muted
                             )
@@ -1517,7 +1517,7 @@ fun MainContent(
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = roseBg, contentColor = roseFg)
                             ) {
-                                Text("Wipe Data & Downgrade", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.dlg_wipe_and_downgrade), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         dismissButton = {
@@ -1526,7 +1526,7 @@ fun MainContent(
                                 val filteredApks = parsedBatchApks?.filter { it.isDowngrade } ?: emptyList()
                                 onAction(com.filo.filemanager.AppAction.BatchInstallApks(filteredApks.map { it.file.path }, downgrade = true, silent = true, forceUninstall = false))
                             }) {
-                                Text("Try Keeping Data (May Fail)", fontFamily = LocalAppFont.current, color = colors.muted)
+                                Text(stringResource(R.string.dlg_try_keep_data), fontFamily = LocalAppFont.current, color = colors.muted)
                             }
                         }
                     )
@@ -1705,7 +1705,7 @@ fun MainContent(
                         onDismissRequest = { showCreateFolderDialog = false },
                         title = {
                             Text(
-                                "New folder",
+                                stringResource(R.string.new_folder),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1760,7 +1760,7 @@ fun MainContent(
                         onDismissRequest = { showCreateFileDialog = false },
                         title = {
                             Text(
-                                "New file",
+                                stringResource(R.string.new_file),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2009,7 +2009,7 @@ fun MainContent(
         if (showDropboxPopup) {
             if (state.isDropboxAuthenticated) {
                 ExpressiveConfirmationSheet(
-                    title = "Log out of Dropbox?",
+                    title = stringResource(R.string.dlg_logout_dropbox),
                     subtitle = state.dropboxAccountEmail ?: "Connected account",
                     confirmLabel = stringResource(R.string.logout_action),
                     cancelLabel = stringResource(R.string.cancel),
@@ -2103,7 +2103,7 @@ fun MainContent(
                         onDismissRequest = {},
                         title = {
                             Text(
-                                "Extracting archive",
+                                stringResource(R.string.dlg_extracting_archive),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2238,7 +2238,7 @@ fun MainContent(
                 onDismissRequest = { onAction(AppAction.ClearExtractResult) },
                 title = {
                     Text(
-                        "Extraction complete",
+                        stringResource(R.string.dlg_extraction_complete),
                         fontFamily = LocalAppFont.current,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2285,7 +2285,7 @@ fun MainContent(
                     onDismissRequest = { showRenameForThisFile = false },
                     title = {
                         Text(
-                            "Rename",
+                            stringResource(R.string.rename_action),
                             fontFamily = LocalAppFont.current,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2296,7 +2296,7 @@ fun MainContent(
                         OutlinedTextField(
                             value = renameText,
                             onValueChange = { renameText = it },
-                            label = { Text("New name") },
+                            label = { Text(stringResource(R.string.dlg_new_name)) },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -2465,7 +2465,7 @@ fun MainContent(
                 },
                 title = {
                     Text(
-                        "Hiding files",
+                        stringResource(R.string.dlg_hiding_files),
                         fontFamily = LocalAppFont.current,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2474,7 +2474,7 @@ fun MainContent(
                 },
                 text = {
                     Text(
-                        "Hiding renames the file so other apps can't see it. You can unhide it anytime from here.",
+                        stringResource(R.string.dlg_hiding_msg),
                         fontFamily = LocalAppFont.current,
                         fontSize = 14.sp,
                         color = colors.muted
@@ -2496,7 +2496,7 @@ fun MainContent(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                     ) {
-                        Text("Got it", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.dlg_got_it), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
@@ -2523,7 +2523,7 @@ fun MainContent(
                 },
                 title = {
                     Text(
-                        "Item already exists",
+                        stringResource(R.string.dlg_item_exists),
                         fontFamily = LocalAppFont.current,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2533,13 +2533,13 @@ fun MainContent(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "An item named \"${conflict.targetName}\" already exists in this destination.",
+                            stringResource(R.string.dlg_item_exists_msg, conflict.targetName),
                             fontFamily = LocalAppFont.current,
                             fontSize = 14.sp,
                             color = colors.text
                         )
                         Text(
-                            "Would you like to overwrite it, rename to \"${conflict.suggestedName}\", or skip?",
+                            stringResource(R.string.dlg_item_exists_choice, conflict.suggestedName),
                             fontFamily = LocalAppFont.current,
                             fontSize = 13.sp,
                             color = colors.muted
@@ -2556,7 +2556,7 @@ fun MainContent(
                                 onAction(AppAction.ResolveHideConflict(com.filo.filemanager.data.core.ConflictResolution.Rename(conflict.suggestedName)))
                             }
                         ) {
-                            Text("Rename", fontFamily = LocalAppFont.current, color = colors.accent, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.rename_action), fontFamily = LocalAppFont.current, color = colors.accent, fontWeight = FontWeight.SemiBold)
                         }
                         Button(
                             onClick = {
@@ -2565,7 +2565,7 @@ fun MainContent(
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                         ) {
-                            Text("Overwrite", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.dlg_overwrite), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 },
@@ -2575,7 +2575,7 @@ fun MainContent(
                             onAction(AppAction.DismissHideConflict)
                         }
                     ) {
-                        Text("Skip", fontFamily = LocalAppFont.current, color = colors.muted)
+                        Text(stringResource(R.string.dlg_skip), fontFamily = LocalAppFont.current, color = colors.muted)
                     }
                 },
                 shape = RoundedCornerShape(28.dp),

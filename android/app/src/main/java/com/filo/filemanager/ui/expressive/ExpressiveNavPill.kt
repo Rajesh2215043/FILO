@@ -159,7 +159,7 @@ fun ExpressiveNavShell(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = if (isFabExpanded) "Close" else "Create",
+                        contentDescription = if (isFabExpanded) stringResource(R.string.close) else stringResource(R.string.create_action),
                         tint = colors.ink,
                         modifier = Modifier
                             .size(25.dp)

@@ -9,6 +9,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.filo.filemanager.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -75,7 +77,8 @@ fun ExpressiveCategoryDetailScreen(
     files: List<FileItem>? = null
 ) {
     val colors = ExpressiveTheme.colors
-    val categoryTitle = remember(categoryKey) { getCategoryTitle(categoryKey) }
+    val context = LocalContext.current
+    val categoryTitle = remember(categoryKey, context) { getCategoryTitle(categoryKey, context) }
     val supportsFolderBuckets = remember(categoryKey) {
         categoryKey.lowercase(Locale.getDefault()) in setOf(
             "image", "images",
@@ -180,7 +183,7 @@ fun ExpressiveCategoryDetailScreen(
         }
     }
 
-    val topTitle = selectedFolder?.name ?: if (showAllFolders) getCategoryFoldersTitle(categoryKey) else categoryTitle
+    val topTitle = selectedFolder?.name ?: if (showAllFolders) getCategoryFoldersTitle(categoryKey, context) else categoryTitle
     val subtitle = remember(selectedFolder, showAllFolders, folderBuckets.size, sortedFiles.size, totalBytes) {
         if (showAllFolders && selectedFolder == null) {
             val fStr = if (folderBuckets.size == 1) "1 folder" else "${folderBuckets.size} folders"
@@ -262,8 +265,8 @@ fun ExpressiveCategoryDetailScreen(
             ) {
                 OrionEmptyState(
                     icon = fileIconForCategory(categoryKey, ""),
-                    title = getEmptyMessage(categoryKey),
-                    body = "Files matching this category will appear here automatically.",
+                    title = getEmptyMessage(categoryKey, context),
+                    body = stringResource(R.string.cat_files_appear_here),
                     accent = ExpressiveTokens.categorySemantic(categoryKey)
                 )
             }
@@ -473,7 +476,7 @@ private fun CategoryFileRow(
         }
 
         IconButton(onClick = onMenuClick, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = colors.muted, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.common_menu), tint = colors.muted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -615,7 +618,7 @@ private fun CategoryGridCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Options",
+                        contentDescription = stringResource(R.string.home_options),
                         tint = Color.White,
                         modifier = Modifier.size(15.dp)
                     )
@@ -647,7 +650,7 @@ private fun CategoryGridCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
+                            contentDescription = stringResource(R.string.common_selected),
                             tint = colors.ink,
                             modifier = Modifier.size(15.dp)
                         )
@@ -689,45 +692,45 @@ private fun CategoryGridCard(
     }
 }
 
-private fun getCategoryTitle(categoryKey: String): String {
+private fun getCategoryTitle(categoryKey: String, context: android.content.Context): String {
     return when (categoryKey.lowercase(Locale.getDefault())) {
-        "image", "images" -> "Images"
-        "video", "videos" -> "Videos"
-        "audio", "music" -> "Audio"
-        "doc", "docs", "documents" -> "Documents"
-        "apk", "app", "apps" -> "Apps"
-        "download", "downloads" -> "Downloads"
-        "archive", "archives" -> "Archives"
-        "large", "largefiles", "other files", "other" -> "Other files"
-        "duplicates", "duplicate" -> "Duplicates"
-        "empty folders", "empty_folders" -> "Empty folders"
+        "image", "images" -> context.getString(R.string.cat_images)
+        "video", "videos" -> context.getString(R.string.cat_videos)
+        "audio", "music" -> context.getString(R.string.cat_audio)
+        "doc", "docs", "documents" -> context.getString(R.string.cat_documents)
+        "apk", "app", "apps" -> context.getString(R.string.cat_apps)
+        "download", "downloads" -> context.getString(R.string.cat_downloads)
+        "archive", "archives" -> context.getString(R.string.cat_archives)
+        "large", "largefiles", "other files", "other" -> context.getString(R.string.cat_other_files)
+        "duplicates", "duplicate" -> context.getString(R.string.cat_duplicates)
+        "empty folders", "empty_folders" -> context.getString(R.string.cat_empty_folders)
         else -> categoryKey.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
     }
 }
 
-private fun getCategoryFoldersTitle(categoryKey: String): String {
+private fun getCategoryFoldersTitle(categoryKey: String, context: android.content.Context): String {
     return when (categoryKey.lowercase(Locale.getDefault())) {
-        "image", "images" -> "Image folders"
-        "video", "videos" -> "Video folders"
-        "audio", "music" -> "Audio folders"
-        "doc", "docs", "documents" -> "Document folders"
-        else -> "${getCategoryTitle(categoryKey)} folders"
+        "image", "images" -> context.getString(R.string.cat_image_folders)
+        "video", "videos" -> context.getString(R.string.cat_video_folders)
+        "audio", "music" -> context.getString(R.string.cat_audio_folders)
+        "doc", "docs", "documents" -> context.getString(R.string.cat_doc_folders)
+        else -> context.getString(R.string.cat_n_folders, getCategoryTitle(categoryKey, context))
     }
 }
 
-private fun getEmptyMessage(categoryKey: String): String {
+private fun getEmptyMessage(categoryKey: String, context: android.content.Context): String {
     return when (categoryKey.lowercase(Locale.getDefault())) {
-        "image", "images" -> "No images found"
-        "video", "videos" -> "No videos found"
-        "audio", "music" -> "No audio files found"
-        "doc", "docs", "documents" -> "No documents found"
-        "apk", "app", "apps" -> "No apps found"
-        "download", "downloads" -> "No downloads found"
-        "archive", "archives" -> "No archives found"
-        "large", "largefiles", "other files", "other" -> "No other files found"
-        "duplicates", "duplicate" -> "No duplicates found"
-        "empty folders", "empty_folders" -> "No empty folders found"
-        else -> "No files found"
+        "image", "images" -> context.getString(R.string.cat_none_images)
+        "video", "videos" -> context.getString(R.string.cat_none_videos)
+        "audio", "music" -> context.getString(R.string.cat_none_audio)
+        "doc", "docs", "documents" -> context.getString(R.string.cat_none_docs)
+        "apk", "app", "apps" -> context.getString(R.string.cat_none_apps)
+        "download", "downloads" -> context.getString(R.string.cat_none_downloads)
+        "archive", "archives" -> context.getString(R.string.cat_none_archives)
+        "large", "largefiles", "other files", "other" -> context.getString(R.string.cat_none_other)
+        "duplicates", "duplicate" -> context.getString(R.string.cat_none_duplicates)
+        "empty folders", "empty_folders" -> context.getString(R.string.cat_none_empty_folders)
+        else -> context.getString(R.string.cat_none_files)
     }
 }
 
@@ -870,7 +873,7 @@ private fun CategoryFoldersStrip(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Folders",
+                    text = stringResource(R.string.cat_folders),
                     fontFamily = LocalAppFont.current,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -896,7 +899,7 @@ private fun CategoryFoldersStrip(
                         .clickable(onClick = onViewAllClick)
                 ) {
                     Text(
-                        text = "View all",
+                        text = stringResource(R.string.cat_view_all),
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -1021,7 +1024,7 @@ private fun CategoryFolderGridCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
-            val countStr = if (folder.files.size == 1) "1 item" else "${folder.files.size} items"
+            val countStr = stringResource(R.string.home_n_items, folder.files.size)
             Text(
                 text = "$countStr · ${formatSize(folder.totalBytes)}",
                 fontFamily = LocalAppFont.current,

@@ -61,14 +61,12 @@ fun SaveToFiloSheet(
         "--"
     }
 
-    val quickDestinations = remember {
-        listOf(
-            Triple("Downloads", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath, Icons.Outlined.Download),
-            Triple("Documents", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).absolutePath, Icons.Outlined.Description),
-            Triple("Pictures", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).absolutePath, Icons.Outlined.Image),
-            Triple("Storage", Environment.getExternalStorageDirectory().absolutePath, Icons.Outlined.SdStorage)
-        )
-    }
+    val quickDestinations = listOf(
+            Triple(stringResource(R.string.cat_downloads), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath, Icons.Outlined.Download),
+            Triple(stringResource(R.string.cat_documents), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).absolutePath, Icons.Outlined.Description),
+            Triple(stringResource(R.string.cat_pictures), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).absolutePath, Icons.Outlined.Image),
+            Triple(stringResource(R.string.cat_storage_root), Environment.getExternalStorageDirectory().absolutePath, Icons.Outlined.SdStorage)
+    )
 
     if (showFolderPicker) {
         FolderPickerDialog(
@@ -107,7 +105,7 @@ fun SaveToFiloSheet(
             )
 
             OrionSheetTitle(
-                title = "Save to FILO",
+                title = stringResource(R.string.save_to_filo_title),
                 subtitle = if (isSingleFile) "1 incoming file ($totalSizeFormatted)" else "${files.size} incoming files ($totalSizeFormatted)",
                 icon = if (isSingleFile && singleFile != null) getFileCategoryIcon(singleFile.type) else Icons.Outlined.SaveAlt,
                 accent = if (isSingleFile && singleFile != null) ExpressiveColors.categorySemantic(singleFile.type) else ExpressiveColors.OrionTeal
@@ -210,7 +208,7 @@ fun SaveToFiloSheet(
                     .padding(horizontal = 24.dp)
             ) {
                 Text(
-                    text = "SAVE DESTINATION",
+                    text = stringResource(R.string.save_destination),
                     fontFamily = LocalAppFont.current,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -262,7 +260,7 @@ fun SaveToFiloSheet(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Change",
+                        text = stringResource(R.string.save_change),
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -293,7 +291,7 @@ fun SaveToFiloSheet(
 
                     OrionChoicePill(
                         selected = false,
-                        label = "Browse…",
+                        label = stringResource(R.string.save_browse),
                         icon = Icons.Outlined.FolderOpen,
                         onClick = {
                             haptics.tap()
@@ -365,7 +363,7 @@ fun SaveToFiloSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Save Here",
+                            text = stringResource(R.string.save_here),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = LocalAppFont.current

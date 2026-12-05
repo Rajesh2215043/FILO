@@ -1,5 +1,6 @@
 package com.filo.filemanager.archive
 
+import com.filo.filemanager.R
 import android.content.Context
 import android.net.Uri
 import be.stef.rar.Unrar5j
@@ -48,7 +49,7 @@ class RarArchiveHandler(private val context: Context) : ArchiveHandler {
                 if (result.passwordStatus == 2 || (isEncrypted && result.successCount == 0)) {
                     return@withContext listOf(
                         ArchiveEntryInfo(
-                            name = "(encrypted archive)",
+                            name = context.getString(R.string.archive_encrypted_marker),
                             sizeBytes = file.length(),
                             isDirectory = false,
                             isEncrypted = true

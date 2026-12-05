@@ -35,6 +35,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -92,6 +93,7 @@ fun ExpressiveHomeScreen(
     }
 
     val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
     var showStorageSheet by remember { mutableStateOf(false) }
 
     val downloadsCount by produceState(initialValue = 0) {
@@ -124,7 +126,7 @@ fun ExpressiveHomeScreen(
         state.sftpState.savedConnections,
         state.webDavState.savedConnections
     ) {
-        getConnectedStorages(state)
+        getConnectedStorages(state, context)
     }
 
     val displayedFiles = remember(state.query, state.files) {
@@ -165,10 +167,14 @@ fun ExpressiveHomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val metaLabel = if (state.query.isNotEmpty()) {
-                    "${displayedFiles.size} results · \"${state.query}\""
+                    stringResource(R.string.home_search_results_count, displayedFiles.size, state.query)
                 } else {
-                    val connSuffix = if (storages.size > 1) " · ${storages.size} storages" else " · Internal storage"
-                    "%.1f GB free".format(state.storageFreeGb) + connSuffix
+                    val connSuffix = if (storages.size > 1) {
+                        stringResource(R.string.home_storages_suffix, storages.size)
+                    } else {
+                        stringResource(R.string.home_internal_storage_suffix)
+                    }
+                    stringResource(R.string.home_gb_free_suffix, "%.1f".format(state.storageFreeGb)) + connSuffix
                 }
                 Text(
                     text = metaLabel,
@@ -222,15 +228,15 @@ fun ExpressiveHomeScreen(
             item(key = "cleaner_deck", contentType = "banner_deck") {
                 val reclaimable = state.cleanerData?.let { it.duplicates.totalSizeBytes + it.largeFilesSizeBytes } ?: 0L
                 val deckTitle = if (reclaimable > 0L) {
-                    "${formatSize(reclaimable)} ready to clean"
+                    stringResource(R.string.home_ready_to_clean, formatSize(reclaimable))
                 } else {
-                    "Smart storage tools"
+                    stringResource(R.string.home_smart_storage_tools)
                 }
-                val cleanerSub = "Organise Downloads, find duplicates & clear junk"
+                val cleanerSub = stringResource(R.string.home_smart_storage_tools_sub)
                 OrionBannerStrip(
                     title = deckTitle,
                     subtitle = cleanerSub,
-                    buttonLabel = "Clean",
+                    buttonLabel = stringResource(R.string.home_clean_action),
                     leadingContent = {
                         OrionTonalIcon(
                             icon = Icons.Outlined.CleaningServices,
@@ -250,8 +256,8 @@ fun ExpressiveHomeScreen(
             // 6. Browse by Category (4 top + 4 bottom stacked grid)
             item(key = "categories_header", contentType = "section_header") {
                 OrionSectionHeader(
-                    title = "Browse by category",
-                    subtitle = "Tap a badge to view matching files",
+                    title = stringResource(R.string.home_browse_by_category),
+                    subtitle = stringResource(R.string.home_browse_by_category_sub),
                     modifier = Modifier.padding(top = 12.dp)
                 )
             }
@@ -270,7 +276,7 @@ fun ExpressiveHomeScreen(
         if (state.query.isNotEmpty()) {
             item(key = "files_title", contentType = "section_header") {
                 OrionSectionHeader(
-                    title = "Search results (${displayedFiles.size})",
+                    title = stringResource(R.string.home_search_results, displayedFiles.size),
                     modifier = Modifier.padding(top = 10.dp)
                 )
             }
@@ -280,9 +286,9 @@ fun ExpressiveHomeScreen(
                     OrionEmptyState(
                         icon = Icons.Outlined.SearchOff,
                         title = stringResource(R.string.no_files_found_query, state.query),
-                        body = "Try a different filename or extension.",
+                        body = stringResource(R.string.home_try_diff_name),
                         accent = ExpressiveTokens.OrionBlue,
-                        actionLabel = "Clear search",
+                        actionLabel = stringResource(R.string.home_clear_search),
                         onAction = { onAction(AppAction.SetQuery("")) }
                     )
                 }
@@ -409,15 +415,15 @@ data class ConnectedStorageItem(
     val gaugeColor: Color
 )
 
-fun getConnectedStorages(state: AppState): List<ConnectedStorageItem> {
+fun getConnectedStorages(state: AppState, context: android.content.Context): List<ConnectedStorageItem> {
     val items = mutableListOf<ConnectedStorageItem>()
     val rootPath = Environment.getExternalStorageDirectory().absolutePath
 
     items.add(
         ConnectedStorageItem(
             id = "internal",
-            name = "Internal storage",
-            detail = "%.1f GB free".format(state.storageFreeGb),
+            name = context.getString(R.string.internal_storage),
+            detail = context.getString(R.string.home_gb_free_suffix, "%.1f".format(state.storageFreeGb)),
             totalGb = state.storageTotalGb.coerceAtLeast(1f),
             freeGb = state.storageFreeGb.coerceAtLeast(0f),
             location = rootPath,
@@ -432,8 +438,8 @@ fun getConnectedStorages(state: AppState): List<ConnectedStorageItem> {
         items.add(
             ConnectedStorageItem(
                 id = "sd",
-                name = "SD Card",
-                detail = "%.1f GB free".format(state.sdCardStorageFreeGb),
+                name = context.getString(R.string.sd_card_storage),
+                detail = context.getString(R.string.home_gb_free_suffix, "%.1f".format(state.sdCardStorageFreeGb)),
                 totalGb = state.sdCardStorageTotalGb.coerceAtLeast(0.1f),
                 freeGb = state.sdCardStorageFreeGb.coerceAtLeast(0f),
                 location = sdLoc,
@@ -454,8 +460,8 @@ fun getConnectedStorages(state: AppState): List<ConnectedStorageItem> {
         items.add(
             ConnectedStorageItem(
                 id = "drive",
-                name = "Google Drive",
-                detail = state.googleDriveAccountEmail ?: "Connected",
+                name = context.getString(R.string.google_drive),
+                detail = state.googleDriveAccountEmail ?: context.getString(R.string.home_connected),
                 totalGb = driveTotal,
                 freeGb = driveFree,
                 location = "drive",
@@ -470,8 +476,8 @@ fun getConnectedStorages(state: AppState): List<ConnectedStorageItem> {
         items.add(
             ConnectedStorageItem(
                 id = "mega",
-                name = "Mega",
-                detail = state.megaAccountEmail ?: "Connected",
+                name = context.getString(R.string.mega),
+                detail = state.megaAccountEmail ?: context.getString(R.string.home_connected),
                 totalGb = 20f,
                 freeGb = 20f,
                 location = "mega",
@@ -486,8 +492,8 @@ fun getConnectedStorages(state: AppState): List<ConnectedStorageItem> {
         items.add(
             ConnectedStorageItem(
                 id = "dropbox",
-                name = "Dropbox",
-                detail = state.dropboxAccountEmail ?: "Connected",
+                name = context.getString(R.string.dropbox),
+                detail = state.dropboxAccountEmail ?: context.getString(R.string.home_connected),
                 totalGb = 2f,
                 freeGb = 2f,
                 location = "dropbox",
@@ -579,8 +585,9 @@ fun ExpressiveStorageCard(
     onAction: (AppAction) -> Unit = {}
 ) {
     val colors = ExpressiveTheme.colors
-    val storageList = storages ?: remember(state.storageFreeGb, state.storageTotalGb, state.sdCardPath) {
-        getConnectedStorages(state)
+    val context = LocalContext.current
+    val storageList = storages ?: remember(state.storageFreeGb, state.storageTotalGb, state.sdCardPath, context) {
+        getConnectedStorages(state, context)
     }
     val pagerState = rememberPagerState(pageCount = { storageList.size })
     val reduced = LocalReducedMotion.current
@@ -669,7 +676,7 @@ fun ExpressiveStorageCard(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Switch",
+                            text = stringResource(R.string.home_switch_storage_label),
                             fontFamily = LocalAppFont.current,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -703,7 +710,7 @@ fun ExpressiveStorageCard(
                                 color = cardFg
                             )
                             Text(
-                                text = stringResource(R.string.storage_gb_free).lowercase(),
+                                text = stringResource(R.string.storage_gb_free),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
@@ -713,7 +720,12 @@ fun ExpressiveStorageCard(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${storage.name} · %.1f / %.1f GB used".format(usedGb, totalGb),
+                            text = stringResource(
+                                R.string.home_storage_used,
+                                storage.name,
+                                "%.1f".format(usedGb),
+                                "%.1f".format(totalGb)
+                            ),
                             fontFamily = LocalAppFont.current,
                             fontSize = 12.5.sp,
                             color = cardFg.copy(alpha = 0.8f),
@@ -870,6 +882,7 @@ fun ExpressiveCategoriesSection(
     modifier: Modifier = Modifier,
     downloadsCount: Int = 0
 ) {
+    val context = LocalContext.current
     val categories = remember {
         listOf(
             CategoryItem(R.string.cat_images, Icons.Outlined.Image, "images", "image", ExpressiveTokens.OrionTeal),
@@ -886,7 +899,7 @@ fun ExpressiveCategoriesSection(
     val cleaner = state.cleanerData
     fun getCategorySubtitle(filterKey: String): String {
         if (cleaner == null) {
-            return if (filterKey == "download" && downloadsCount > 0) "$downloadsCount items" else "--"
+            return if (filterKey == "download" && downloadsCount > 0) context.getString(R.string.home_n_items, downloadsCount) else "--"
         }
         val formatted = when (filterKey) {
             "image" -> formatSize(cleaner.images.totalSizeBytes)
@@ -894,7 +907,7 @@ fun ExpressiveCategoriesSection(
             "audio" -> formatSize(cleaner.audio.totalSizeBytes)
             "doc" -> formatSize(cleaner.documents.totalSizeBytes)
             "apk" -> formatSize(cleaner.apps.totalSizeBytes)
-            "download" -> "${cleaner.downloadsCount.takeIf { it > 0 } ?: downloadsCount} items"
+            "download" -> context.getString(R.string.home_n_items, cleaner.downloadsCount.takeIf { it > 0 } ?: downloadsCount)
             "archive" -> formatSize(cleaner.archives.totalSizeBytes)
             "large" -> formatSize(if (cleaner.largeFilesSizeBytes > 0L) cleaner.largeFilesSizeBytes else cleaner.otherBytes)
             else -> ""
@@ -1076,7 +1089,7 @@ fun ExpressiveRecentFileRow(
         IconButton(onClick = onMenuClick) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
-                contentDescription = "Options",
+                contentDescription = stringResource(R.string.home_options),
                 tint = colors.muted,
                 modifier = Modifier.size(20.dp)
             )
@@ -1100,6 +1113,7 @@ fun StorageSwitcherBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState()
     val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
     var storageToDisconnect by remember { mutableStateOf<ConnectedStorageItem?>(null) }
 
     val storages = remember(
@@ -1119,7 +1133,7 @@ fun StorageSwitcherBottomSheet(
         state.sftpState.savedConnections,
         state.webDavState.savedConnections
     ) {
-        getConnectedStorages(state)
+        getConnectedStorages(state, context)
     }
 
     ModalBottomSheet(
@@ -1239,7 +1253,7 @@ fun StorageSwitcherBottomSheet(
         val isCloud = itemToDisconnect.id in listOf("drive", "mega", "dropbox")
         ExpressiveConfirmationSheet(
             title = if (isCloud) stringResource(R.string.logout_prompt, itemToDisconnect.name) else stringResource(R.string.disconnect_prompt, itemToDisconnect.name),
-            subtitle = "You will be disconnected from ${itemToDisconnect.detail}.",
+            subtitle = stringResource(R.string.home_disconnect_confirm, itemToDisconnect.detail),
             confirmLabel = if (isCloud) stringResource(R.string.logout_action) else stringResource(R.string.disconnect_action),
             cancelLabel = stringResource(R.string.cancel),
             onConfirm = {
@@ -1304,7 +1318,7 @@ private fun StorageSourceTile(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.Logout,
-                    contentDescription = "Disconnect",
+                    contentDescription = stringResource(R.string.home_disconnect),
                     tint = ExpressiveTokens.OrionRose,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1313,7 +1327,7 @@ private fun StorageSourceTile(
         if (isSelected) {
             Icon(
                 imageVector = Icons.Default.Check,
-                contentDescription = "Active",
+                contentDescription = stringResource(R.string.home_active),
                 tint = colors.accent,
                 modifier = Modifier.size(20.dp)
             )

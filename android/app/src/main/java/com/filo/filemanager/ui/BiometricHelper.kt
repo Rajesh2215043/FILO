@@ -1,5 +1,7 @@
 package com.filo.filemanager.ui
 
+import com.filo.filemanager.R
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
@@ -37,7 +39,7 @@ fun canAuthenticateDeviceCredential(context: Context): Boolean {
 
 /**
  * Triggers Android's BiometricPrompt safely across API 26–36 and Class 2/Class 3 sensors.
- * Uses BIOMETRIC_STRONG | BIOMETRIC_WEAK + negative button ("Use Password"), which works reliably
+ * Uses BIOMETRIC_STRONG | BIOMETRIC_WEAK + negative button (R.string.bio_use_password), which works reliably
  * across all Android versions and fingerprint hardware without IllegalArgumentException.
  * Falls back to DEVICE_CREDENTIAL on API 30+ if no fingerprint is enrolled but screen lock is set.
  * Returns the active BiometricPrompt so callers can cancel if needed, or null if unsupported.
@@ -54,7 +56,7 @@ fun launchBiometricPrompt(
 
     if (availability != BiometricAvailability.READY && !useDeviceCredentialOnly) {
         val msg = when (availability) {
-            BiometricAvailability.NOT_ENROLLED -> "No fingerprint enrolled on this device. Use your password."
+            BiometricAvailability.NOT_ENROLLED -> activity.getString(R.string.bio_not_enrolled)
             else -> null
         }
         onFallbackToPassword(msg)
@@ -110,7 +112,7 @@ fun launchBiometricPrompt(
                     BiometricManager.Authenticators.BIOMETRIC_STRONG or
                         BiometricManager.Authenticators.BIOMETRIC_WEAK
                 )
-                .setNegativeButtonText("Use Password")
+                .setNegativeButtonText(activity.getString(R.string.bio_use_password))
         }
 
         prompt.authenticate(builder.build())

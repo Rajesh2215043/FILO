@@ -148,7 +148,7 @@ fun ExpressiveSelectionBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Clear selection",
+                                contentDescription = stringResource(R.string.sel_clear_selection),
                                 tint = colors.text,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -247,7 +247,7 @@ fun ExpressiveSelectionBar(
                             if (onMoveToVault != null && !isDriveLocation) {
                                 SelectionIconOnlyButton(
                                     icon = Icons.Outlined.EnhancedEncryption,
-                                    contentDescription = "Move to Vault",
+                                    contentDescription = stringResource(R.string.sel_move_to_vault),
                                     onClick = onMoveToVault
                                 )
                             }
@@ -262,7 +262,7 @@ fun ExpressiveSelectionBar(
                             if (onPaste != null) {
                                 SelectionIconOnlyButton(
                                     icon = Icons.Outlined.ContentPaste,
-                                    contentDescription = "Paste",
+                                    contentDescription = stringResource(R.string.sel_paste),
                                     onClick = onPaste
                                 )
                             }
@@ -294,7 +294,7 @@ fun ExpressiveSelectionBar(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Rename item",
+                                    text = stringResource(R.string.sel_rename_item),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = LocalAppFont.current,
@@ -323,7 +323,7 @@ fun ExpressiveSelectionBar(
                                 value = newName,
                                 onValueChange = { newName = it },
                                 singleLine = true,
-                                label = { Text("New name", fontFamily = LocalAppFont.current) },
+                                label = { Text(stringResource(R.string.sel_new_name), fontFamily = LocalAppFont.current) },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = colors.accent,
@@ -432,7 +432,7 @@ fun ExpressiveSelectionBar(
                             ) {
                                 Column {
                                     Text(
-                                        text = "Rename ${selectedItems.size} items",
+                                        text = stringResource(R.string.sel_rename_n_items, selectedItems.size),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = LocalAppFont.current,
@@ -476,7 +476,7 @@ fun ExpressiveSelectionBar(
                                     value = baseName,
                                     onValueChange = { baseName = it },
                                     singleLine = true,
-                                    label = { Text("Base name", fontFamily = LocalAppFont.current) },
+                                    label = { Text(stringResource(R.string.common_base_name), fontFamily = LocalAppFont.current) },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(1.7f)
                                 )
@@ -484,7 +484,7 @@ fun ExpressiveSelectionBar(
                                     value = extension,
                                     onValueChange = { extension = it },
                                     singleLine = true,
-                                    label = { Text("Ext", fontFamily = LocalAppFont.current) },
+                                    label = { Text(stringResource(R.string.common_ext), fontFamily = LocalAppFont.current) },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(1f)
                                 )
@@ -544,7 +544,7 @@ fun ExpressiveSelectionBar(
                                         contentColor = colors.ink
                                     )
                                 ) {
-                                    Text("Apply", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.common_apply), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

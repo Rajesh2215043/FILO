@@ -74,8 +74,8 @@ fun CleanerScreen(
                 val freeGb = data.freeStorageBytes.toFloat() / (1024f * 1024f * 1024f)
                 Column(modifier = Modifier.fillMaxSize()) {
                     OrionTopBar(
-                        title = "Storage & Cleaner",
-                        subtitle = "%.1f GB available on device".format(freeGb),
+                        title = stringResource(R.string.cleaner_title),
+                        subtitle = stringResource(R.string.cleaner_gb_available, "%.1f".format(freeGb)),
                         onBack = { onAction(AppAction.SetCleanerScreenVisible(false)) },
                         actions = {
                             OrionSettingsAndTrashActions(
@@ -165,8 +165,8 @@ fun CleanerScreen(
         } else if (state.cleanerLoading) {
             Column(modifier = Modifier.fillMaxSize()) {
                 OrionTopBar(
-                    title = "Storage & Cleaner",
-                    subtitle = "Analyzing storage usage…",
+                    title = stringResource(R.string.cleaner_title),
+                    subtitle = stringResource(R.string.cleaner_analyzing),
                     onBack = { onAction(AppAction.SetCleanerScreenVisible(false)) },
                     actions = {
                         OrionSettingsAndTrashActions(
@@ -184,7 +184,7 @@ fun CleanerScreen(
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 OrionTopBar(
-                    title = "Storage & Cleaner",
+                    title = stringResource(R.string.cleaner_title),
                     onBack = { onAction(AppAction.SetCleanerScreenVisible(false)) },
                     actions = {
                         OrionSettingsAndTrashActions(
@@ -199,10 +199,10 @@ fun CleanerScreen(
                 )
                 OrionEmptyState(
                     icon = Icons.Outlined.CleaningServices,
-                    title = "Storage summary unavailable",
-                    body = "Tap refresh to scan device folders and file categories.",
+                    title = stringResource(R.string.cleaner_summary_unavailable),
+                    body = stringResource(R.string.cleaner_tap_refresh),
                     accent = ExpressiveColors.OrionAmber,
-                    actionLabel = "Scan storage",
+                    actionLabel = stringResource(R.string.cleaner_scan_storage),
                     onAction = { onAction(AppAction.SetCleanerScreenVisible(true)) }
                 )
             }
@@ -226,7 +226,7 @@ fun CleanerScreen(
                     ) {
                         ExpressiveCircularLoader(size = 24.dp, strokeWidth = 3.dp, color = colors.accent)
                         Text(
-                            text = "Refreshing storage…",
+                            text = stringResource(R.string.cleaner_refreshing),
                             fontFamily = LocalAppFont.current,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -252,19 +252,17 @@ private fun OrionStorageOverview(
     val freeGb = data.freeStorageBytes.toFloat() / (1024f * 1024f * 1024f)
     val freePercent = if (data.totalStorageBytes > 0) (data.freeStorageBytes * 100 / data.totalStorageBytes).toInt() else 0
 
-    val categoryList = remember(data) {
-        listOf(
-            StorageBreakdownItem("Documents", data.documents.totalSizeBytes, ExpressiveColors.categorySemantic("doc"), Icons.Outlined.Description, "doc"),
-            StorageBreakdownItem("Images", data.images.totalSizeBytes, ExpressiveColors.categorySemantic("image"), Icons.Outlined.Image, "image"),
-            StorageBreakdownItem("Videos", data.videos.totalSizeBytes, ExpressiveColors.categorySemantic("video"), Icons.Outlined.VideoFile, "video"),
-            StorageBreakdownItem("Audio", data.audio.totalSizeBytes, ExpressiveColors.categorySemantic("audio"), Icons.Outlined.AudioFile, "audio"),
-            StorageBreakdownItem("Apps", data.apps.totalSizeBytes, ExpressiveColors.categorySemantic("apk"), Icons.Outlined.Apps, "apk"),
-            StorageBreakdownItem("Archives", data.archives.totalSizeBytes, ExpressiveColors.categorySemantic("archive"), Icons.Outlined.Archive, "archive"),
-            StorageBreakdownItem("Downloads", data.downloads.totalSizeBytes, ExpressiveColors.categorySemantic("download"), Icons.Outlined.Download, "download"),
-            StorageBreakdownItem("Large files", data.large.totalSizeBytes, ExpressiveColors.OrionAmber, Icons.AutoMirrored.Outlined.InsertDriveFile, "large"),
-            StorageBreakdownItem("Duplicates", data.duplicates.totalSizeBytes, ExpressiveColors.OrionRose, Icons.Outlined.FolderOpen, "duplicates")
-        )
-    }
+    val categoryList = listOf(
+        StorageBreakdownItem(stringResource(R.string.cat_documents), data.documents.totalSizeBytes, ExpressiveColors.categorySemantic("doc"), Icons.Outlined.Description, "doc"),
+        StorageBreakdownItem(stringResource(R.string.cat_images), data.images.totalSizeBytes, ExpressiveColors.categorySemantic("image"), Icons.Outlined.Image, "image"),
+        StorageBreakdownItem(stringResource(R.string.cat_videos), data.videos.totalSizeBytes, ExpressiveColors.categorySemantic("video"), Icons.Outlined.VideoFile, "video"),
+        StorageBreakdownItem(stringResource(R.string.cat_audio), data.audio.totalSizeBytes, ExpressiveColors.categorySemantic("audio"), Icons.Outlined.AudioFile, "audio"),
+        StorageBreakdownItem(stringResource(R.string.cat_apps), data.apps.totalSizeBytes, ExpressiveColors.categorySemantic("apk"), Icons.Outlined.Apps, "apk"),
+        StorageBreakdownItem(stringResource(R.string.cat_archives), data.archives.totalSizeBytes, ExpressiveColors.categorySemantic("archive"), Icons.Outlined.Archive, "archive"),
+        StorageBreakdownItem(stringResource(R.string.cat_downloads), data.downloads.totalSizeBytes, ExpressiveColors.categorySemantic("download"), Icons.Outlined.Download, "download"),
+        StorageBreakdownItem(stringResource(R.string.cat_large_files), data.large.totalSizeBytes, ExpressiveColors.OrionAmber, Icons.AutoMirrored.Outlined.InsertDriveFile, "large"),
+        StorageBreakdownItem(stringResource(R.string.cat_duplicates), data.duplicates.totalSizeBytes, ExpressiveColors.OrionRose, Icons.Outlined.FolderOpen, "duplicates")
+    )
 
     LazyColumn(
         modifier = Modifier
@@ -303,7 +301,7 @@ private fun OrionStorageOverview(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "INTERNAL STORAGE",
+                            text = stringResource(R.string.cleaner_internal_storage),
                             fontFamily = LocalAppFont.current,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -317,7 +315,7 @@ private fun OrionStorageOverview(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "$freePercent% free",
+                                text = stringResource(R.string.cleaner_free_percent, freePercent),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -338,7 +336,7 @@ private fun OrionStorageOverview(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "used of %.1f GB".format(totalGb),
+                            text = stringResource(R.string.cleaner_used_of_gb, "%.1f".format(totalGb)),
                             fontFamily = LocalAppFont.current,
                             fontSize = 14.sp,
                             color = colors.muted,
@@ -429,9 +427,9 @@ private fun OrionStorageOverview(
         // System Storage Manage Banner Strip
         item(key = "manage_strip") {
             OrionBannerStrip(
-                title = "%.1f GB free".format(freeGb),
-                subtitle = "Open Android system storage manager",
-                buttonLabel = "Manage",
+                title = stringResource(R.string.cleaner_gb_free, "%.1f".format(freeGb)),
+                subtitle = stringResource(R.string.cleaner_open_system_manager),
+                buttonLabel = stringResource(R.string.cleaner_manage),
                 leadingContent = {
                     OrionTonalIcon(
                         icon = Icons.Outlined.SdCard,
@@ -446,8 +444,8 @@ private fun OrionStorageOverview(
         // Storage Breakdown Header
         item(key = "breakdown_header") {
             OrionSectionHeader(
-                title = "Storage breakdown",
-                subtitle = "Tap any category to inspect and reclaim space"
+                title = stringResource(R.string.cleaner_breakdown),
+                subtitle = stringResource(R.string.cleaner_breakdown_sub)
             )
         }
 
@@ -695,7 +693,7 @@ fun CategoryDetailView(
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Filled.Check,
-                            contentDescription = "Selected",
+                            contentDescription = stringResource(R.string.common_selected),
                             tint = colors.ink,
                             modifier = Modifier.size(14.dp)
                         )

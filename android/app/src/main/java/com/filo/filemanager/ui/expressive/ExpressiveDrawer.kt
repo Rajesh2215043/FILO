@@ -134,7 +134,7 @@ fun ExpressiveDrawerContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close drawer",
+                        contentDescription = stringResource(R.string.drawer_close),
                         tint = colors.text,
                         modifier = Modifier.size(19.dp)
                     )
@@ -184,7 +184,7 @@ fun ExpressiveDrawerContent(
                                 color = brandFg
                             )
                             Text(
-                                text = "Every file, in flow.",
+                                text = stringResource(R.string.drawer_tagline),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 12.5.sp,
                                 color = brandFg.copy(alpha = 0.8f)
@@ -201,7 +201,7 @@ fun ExpressiveDrawerContent(
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = "$freeText of $totalText internal",
+                            text = stringResource(R.string.drawer_storage_free, freeText, totalText),
                             fontFamily = LocalAppFont.current,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -251,7 +251,7 @@ fun ExpressiveDrawerContent(
                                 color = colors.text
                             )
                             Text(
-                                text = if (connectedCount > 0) "$connectedCount active" else "Tap to link a drive",
+                                text = if (connectedCount > 0) stringResource(R.string.drawer_n_active, connectedCount) else stringResource(R.string.drawer_tap_link_drive),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 12.sp,
                                 color = colors.muted
@@ -274,7 +274,7 @@ fun ExpressiveDrawerContent(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DrawerConnectionChip("GDrive", state.isGoogleDriveAuthenticated, onConnectGoogleDrive)
+                        DrawerConnectionChip(stringResource(R.string.drawer_gdrive), state.isGoogleDriveAuthenticated, onConnectGoogleDrive)
                         DrawerConnectionChip("Mega", state.isMegaAuthenticated, onConnectMega)
                         DrawerConnectionChip("Dropbox", state.isDropboxAuthenticated, onConnectDropbox)
                         DrawerConnectionChip(
@@ -299,7 +299,7 @@ fun ExpressiveDrawerContent(
                 val actions = listOf(
                     Triple(
                         stringResource(R.string.storage_cleaner_nav),
-                        "Free up device space",
+                        stringResource(R.string.drawer_free_up_space),
                         Triple(Icons.Outlined.CleaningServices, ExpressiveTokens.OrionGreen) {
                             onAction(AppAction.SetCleanerScreenVisible(true))
                             onCloseDrawer()

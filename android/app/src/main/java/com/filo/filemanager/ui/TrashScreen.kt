@@ -88,13 +88,13 @@ fun TrashScreen(
             .navigationBarsPadding()
     ) {
         OrionTopBar(
-            title = "Recycle Bin",
+            title = stringResource(R.string.trash_title),
             subtitle = retentionSubtitle,
             onBack = onClose,
             actions = {
                 OrionFilterIconButton(
                     icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
-                    contentDescription = "Toggle view",
+                    contentDescription = stringResource(R.string.common_toggle_view),
                     onClick = {
                         haptics.tap()
                         onAction(AppAction.ToggleViewMode)
@@ -102,7 +102,7 @@ fun TrashScreen(
                 )
                 OrionFilterIconButton(
                     icon = Icons.Default.Settings,
-                    contentDescription = "Bin settings",
+                    contentDescription = stringResource(R.string.trash_bin_settings),
                     onClick = {
                         haptics.tap()
                         showSettings = true
@@ -120,7 +120,7 @@ fun TrashScreen(
             ) {
                 OrionChoicePill(
                     selected = false,
-                    label = "Restore all",
+                    label = stringResource(R.string.trash_restore_all),
                     icon = Icons.Outlined.Restore,
                     onClick = {
                         haptics.tap()
@@ -130,7 +130,7 @@ fun TrashScreen(
                 )
                 OrionChoicePill(
                     selected = true,
-                    label = "Empty bin",
+                    label = stringResource(R.string.trash_empty_bin),
                     icon = Icons.Outlined.DeleteForever,
                     onClick = {
                         haptics.tap()
@@ -157,7 +157,7 @@ fun TrashScreen(
                         icon = Icons.Outlined.DeleteSweep,
                         title = stringResource(R.string.bin_is_empty),
                         body = if (state.isRecycleBinEnabled) {
-                            "Deleted items stay here for ${state.recycleBinRetentionValue} ${state.recycleBinRetentionUnit.lowercase()} before permanent removal."
+                            stringResource(R.string.trash_retention_hint, state.recycleBinRetentionValue.toString(), state.recycleBinRetentionUnit.lowercase())
                         } else {
                             "Recycle bin is currently disabled in bin settings."
                         },
@@ -239,10 +239,10 @@ fun TrashScreen(
     if (fileToDeleteForever != null) {
         val file = fileToDeleteForever!!
         ExpressiveConfirmationSheet(
-            title = "Delete permanently?",
-            subtitle = "\"${file.name}\" will be permanently removed from your device.",
+            title = stringResource(R.string.trash_delete_title),
+            subtitle = stringResource(R.string.trash_delete_msg, file.name),
             confirmLabel = "Delete",
-            cancelLabel = "Cancel",
+            cancelLabel = stringResource(R.string.cancel),
             onConfirm = {
                 haptics.delete()
                 val encoded = file.encodedTrashName
@@ -257,10 +257,10 @@ fun TrashScreen(
 
     if (showEmptyBinConfirm) {
         ExpressiveConfirmationSheet(
-            title = "Empty recycle bin?",
-            subtitle = "All $countText in the bin will be permanently deleted.",
-            confirmLabel = "Empty bin",
-            cancelLabel = "Cancel",
+            title = stringResource(R.string.trash_empty_title),
+            subtitle = stringResource(R.string.trash_empty_msg, countText),
+            confirmLabel = stringResource(R.string.trash_empty_bin),
+            cancelLabel = stringResource(R.string.cancel),
             onConfirm = {
                 haptics.delete()
                 showEmptyBinConfirm = false
@@ -291,7 +291,7 @@ fun TrashScreen(
                         size = 40.dp
                     )
                     Text(
-                        text = "Bin settings",
+                        text = stringResource(R.string.trash_bin_settings),
                         fontFamily = LocalAppFont.current,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -312,14 +312,14 @@ fun TrashScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable recycle bin",
+                                text = stringResource(R.string.trash_enable),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = colors.text
                             )
                             Text(
-                                text = "Keep deleted files temporarily",
+                                text = stringResource(R.string.trash_enable_sub),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 12.sp,
                                 color = colors.muted
@@ -332,7 +332,7 @@ fun TrashScreen(
                         OutlinedTextField(
                             value = retentionValue,
                             onValueChange = { if (it.isEmpty() || it.all { c -> c.isDigit() }) retentionValue = it },
-                            label = { Text("Days to keep files", fontFamily = LocalAppFont.current) },
+                            label = { Text(stringResource(R.string.trash_days_to_keep), fontFamily = LocalAppFont.current) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             shape = RoundedCornerShape(18.dp),
@@ -359,12 +359,12 @@ fun TrashScreen(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                 ) {
-                    Text("Save", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.save_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSettings = false }, shape = CircleShape) {
-                    Text("Cancel", fontFamily = LocalAppFont.current, color = colors.muted)
+                    Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                 }
             }
         )
@@ -412,7 +412,7 @@ private fun TrashListRow(
             )
             val dateStr = DateFormat.format("MMM d", file.lastModified)
             Text(
-                text = "${file.size} · Deleted $dateStr",
+                text = stringResource(R.string.trash_item_meta, file.size, dateStr),
                 fontFamily = LocalAppFont.current,
                 fontSize = 12.sp,
                 color = colors.muted
@@ -423,7 +423,7 @@ private fun TrashListRow(
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
+                    contentDescription = stringResource(R.string.home_options),
                     tint = colors.muted
                 )
             }
@@ -435,7 +435,7 @@ private fun TrashListRow(
             ) {
                 DropdownMenuItem(
                     leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null, tint = colors.text) },
-                    text = { Text("Restore", fontFamily = LocalAppFont.current, color = colors.text) },
+                    text = { Text(stringResource(R.string.vault_restore), fontFamily = LocalAppFont.current, color = colors.text) },
                     onClick = {
                         menuExpanded = false
                         onRestore()
@@ -443,7 +443,7 @@ private fun TrashListRow(
                 )
                 DropdownMenuItem(
                     leadingIcon = { Icon(Icons.Outlined.DeleteForever, contentDescription = null, tint = ExpressiveColors.OrionRose) },
-                    text = { Text("Delete forever", fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
+                    text = { Text(stringResource(R.string.vault_delete_forever), fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
                     onClick = {
                         menuExpanded = false
                         onDeleteForever()
@@ -510,7 +510,7 @@ private fun TrashGridCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Options",
+                        contentDescription = stringResource(R.string.home_options),
                         tint = Color.White,
                         modifier = Modifier.size(16.dp)
                     )
@@ -521,11 +521,11 @@ private fun TrashGridCard(
                         shape = RoundedCornerShape(18.dp)
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Restore", fontFamily = LocalAppFont.current, color = colors.text) },
+                            text = { Text(stringResource(R.string.vault_restore), fontFamily = LocalAppFont.current, color = colors.text) },
                             onClick = { onRestore(); menuExpanded = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete forever", fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
+                            text = { Text(stringResource(R.string.vault_delete_forever), fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
                             onClick = { onDeleteForever(); menuExpanded = false }
                         )
                     }

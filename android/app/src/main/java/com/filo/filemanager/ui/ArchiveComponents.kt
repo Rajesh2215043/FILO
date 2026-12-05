@@ -1,6 +1,7 @@
 package com.filo.filemanager.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import com.filo.filemanager.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -162,8 +164,8 @@ fun ArchiveExtractDialog(
             ) {
                 OrionArchiveActionRow(
                     icon = Icons.Outlined.Unarchive,
-                    title = "Extract here",
-                    subtitle = "Extract files to the current folder",
+                    title = stringResource(R.string.archive_extract_here),
+                    subtitle = stringResource(R.string.archive_extract_here_sub),
                     accent = ExpressiveColors.OrionTeal,
                     index = 0,
                     totalCount = 4,
@@ -174,8 +176,8 @@ fun ArchiveExtractDialog(
                 )
                 OrionArchiveActionRow(
                     icon = Icons.AutoMirrored.Outlined.DriveFileMove,
-                    title = "Extract to…",
-                    subtitle = "Choose destination folder",
+                    title = stringResource(R.string.archive_extract_to),
+                    subtitle = stringResource(R.string.archive_extract_to_sub),
                     accent = ExpressiveColors.OrionBlue,
                     index = 1,
                     totalCount = 4,
@@ -186,8 +188,8 @@ fun ArchiveExtractDialog(
                 )
                 OrionArchiveActionRow(
                     icon = Icons.Outlined.Visibility,
-                    title = "View contents",
-                    subtitle = "Browse files inside this archive",
+                    title = stringResource(R.string.archive_view_contents),
+                    subtitle = stringResource(R.string.archive_view_contents_sub),
                     accent = ExpressiveColors.OrionPurple,
                     index = 2,
                     totalCount = 4,
@@ -198,8 +200,8 @@ fun ArchiveExtractDialog(
                 )
                 OrionArchiveActionRow(
                     icon = Icons.Outlined.Delete,
-                    title = "Delete archive",
-                    subtitle = "Move this archive to trash",
+                    title = stringResource(R.string.archive_delete),
+                    subtitle = stringResource(R.string.archive_delete_sub),
                     accent = ExpressiveColors.OrionRose,
                     isDestructive = true,
                     index = 3,
@@ -229,7 +231,7 @@ fun ArchiveExtractDialog(
                 )
             ) {
                 Text(
-                    text = "Cancel",
+                    text = stringResource(R.string.cancel),
                     fontFamily = LocalAppFont.current,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium
@@ -354,7 +356,7 @@ fun ArchiveExtractProgressDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "$filesDone / $filesTotal files",
+                        text = stringResource(R.string.archive_files_progress, filesDone, filesTotal),
                         fontFamily = LocalAppFont.current,
                         fontSize = 13.sp,
                         color = colors.muted
@@ -436,7 +438,7 @@ fun ArchivePasswordDialog(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Password required",
+                        text = stringResource(R.string.archive_password_required),
                         fontFamily = LocalAppFont.current,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -458,7 +460,7 @@ fun ArchivePasswordDialog(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Archive password", fontFamily = LocalAppFont.current) },
+                    label = { Text(stringResource(R.string.archive_password_label), fontFamily = LocalAppFont.current) },
                     singleLine = true,
                     visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -483,7 +485,7 @@ fun ArchivePasswordDialog(
                 )
                 if (attemptFailed) {
                     Text(
-                        text = "Incorrect password, please try again.",
+                        text = stringResource(R.string.archive_password_wrong),
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.sp,
                         color = ExpressiveColors.OrionRose
@@ -498,12 +500,12 @@ fun ArchivePasswordDialog(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
             ) {
-                Text("Unlock", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.archive_unlock), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             TextButton(onClick = { haptics.tap(); onDismiss() }, shape = CircleShape) {
-                Text("Cancel", fontFamily = LocalAppFont.current, color = colors.muted)
+                Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
             }
         }
     )
@@ -535,7 +537,7 @@ fun ArchiveFailedDialog(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Extraction failed",
+                        text = stringResource(R.string.archive_extraction_failed),
                         fontFamily = LocalAppFont.current,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -566,7 +568,7 @@ fun ArchiveFailedDialog(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
             ) {
-                Text("Dismiss", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.archive_dismiss), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
             }
         }
     )

@@ -1,5 +1,6 @@
 package com.filo.filemanager.ui.expressive
 
+import com.filo.filemanager.R
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -18,6 +19,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -115,7 +118,7 @@ fun ExpressiveScreenHeader(
     subtitleChevron: Boolean = false,
     leftIcon: ImageVector = Icons.Default.Menu,
     onLeftClick: () -> Unit = {},
-    leftDescription: String = "Open menu",
+    leftDescription: String? = null,
     rightIcon: ImageVector? = null,
     onRightClick: () -> Unit = {},
     rightDescription: String = "",
@@ -160,7 +163,7 @@ fun ExpressiveScreenHeader(
             ) {
                 Icon(
                     imageVector = leftIcon,
-                    contentDescription = leftDescription,
+                    contentDescription = leftDescription ?: stringResource(R.string.nav_open_menu),
                     tint = colors.text,
                     modifier = Modifier.size(20.dp)
                 )
@@ -203,7 +206,7 @@ fun ExpressiveScreenHeader(
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Icon(
                                     imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = "Switch storage",
+                                    contentDescription = stringResource(R.string.switch_storage),
                                     tint = colors.muted,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -303,7 +306,7 @@ fun ExpressiveScreenHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "AI Search / Organise",
+                            contentDescription = stringResource(R.string.ai_search_organise),
                             tint = colors.accent,
                             modifier = Modifier.size(18.dp)
                         )
@@ -583,28 +586,47 @@ fun formatFileSize(bytes: Long): String {
 private val folderMetaCache = android.util.LruCache<String, String>(2048)
 private val folderMetaPermits = kotlinx.coroutines.sync.Semaphore(6)
 
-private fun quickFolderMeta(file: FileItem): String {
+data class FolderMetaLabels(
+    val empty: String,
+    val oneItem: String,
+    val nItemsTemplate: String,
+    val folder: String
+) {
+    fun nItems(n: Int): String = String.format(java.util.Locale.getDefault(), nItemsTemplate, n)
+}
+
+private fun quickFolderMeta(file: FileItem, labels: FolderMetaLabels): String {
     if (file.size.contains("file") || file.size.contains("item")) return file.size
     val count = file.folderItemCount
     return if (count != null) {
-        if (count == 1) "1 item" else "$count items"
+        if (count == 1) labels.oneItem else labels.nItems(count)
     } else if (file.size.isNotEmpty() && !file.size.equals("folder", true)) {
         file.size
-    } else "Folder"
+    } else labels.folder
 }
 
 @Composable
 fun rememberFolderMeta(file: FileItem): String {
+    val context = LocalContext.current
+    val labels = remember(context) {
+        FolderMetaLabels(
+            empty = context.getString(R.string.meta_folder_empty),
+            oneItem = context.getString(R.string.meta_folder_one_item),
+            // resolve the plural template once; %1$d is filled in later on the IO thread
+            nItemsTemplate = context.getString(R.string.meta_folder_n_items, 0).replaceFirst("0", "%1\$d"),
+            folder = context.getString(R.string.meta_folder_label)
+        )
+    }
     val key = "${file.path}|${file.lastModified}|${file.sizeBytes}|${file.folderItemCount}|${file.size}"
     val cached = folderMetaCache.get(key)
     val state = produceState(
-        initialValue = cached ?: quickFolderMeta(file),
+        initialValue = cached ?: quickFolderMeta(file, labels),
         key
     ) {
         if (cached == null) {
             val computed = folderMetaPermits.withPermit {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    formatFolderMeta(file)
+                    formatFolderMeta(file, labels)
                 }
             }
             folderMetaCache.put(key, computed)
@@ -614,7 +636,7 @@ fun rememberFolderMeta(file: FileItem): String {
     return state.value
 }
 
-fun formatFolderMeta(file: FileItem): String {
+fun formatFolderMeta(file: FileItem, labels: FolderMetaLabels): String {
     if (file.size.contains("file") || file.size.contains("item")) return file.size
     val count = file.folderItemCount ?: try {
         val path = java.nio.file.Paths.get(file.path)
@@ -639,11 +661,11 @@ fun formatFolderMeta(file: FileItem): String {
 
     val countStr = if (count != null) {
         when (count) {
-            0 -> "Empty"
-            1 -> "1 item"
-            else -> "$count items"
+            0 -> labels.empty
+            1 -> labels.oneItem
+            else -> labels.nItems(count)
         }
-    } else if (file.size.isNotEmpty() && !file.size.equals("folder", true)) file.size else "Folder"
+    } else if (file.size.isNotEmpty() && !file.size.equals("folder", true)) file.size else labels.folder
 
     return if (file.sizeBytes > 0L) {
         "$countStr · ${formatFileSize(file.sizeBytes)}"

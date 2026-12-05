@@ -66,7 +66,7 @@ fun CreateBottomSheet(
 
             OrionSheetTitle(
                 title = stringResource(R.string.create_title),
-                subtitle = "Create items, mount drives, or receive nearby",
+                subtitle = stringResource(R.string.create_sheet_sub),
                 icon = Icons.Outlined.AddCircleOutline,
                 accent = colors.accent
             )

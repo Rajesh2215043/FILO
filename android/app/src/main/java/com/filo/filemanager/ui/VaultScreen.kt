@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -73,13 +74,13 @@ fun VaultScreen(
             .navigationBarsPadding()
     ) {
         OrionTopBar(
-            title = "Vault",
-            subtitle = "$countText · Private safe storage",
+            title = stringResource(R.string.vault_title),
+            subtitle = stringResource(R.string.vault_sub, countText),
             onBack = onClose,
             actions = {
                 OrionFilterIconButton(
                     icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
-                    contentDescription = "Toggle view",
+                    contentDescription = stringResource(R.string.common_toggle_view),
                     onClick = {
                         haptics.tap()
                         onAction(AppAction.ToggleViewMode)
@@ -87,7 +88,7 @@ fun VaultScreen(
                 )
                 OrionFilterIconButton(
                     icon = Icons.Outlined.Lock,
-                    contentDescription = "Lock Vault",
+                    contentDescription = stringResource(R.string.vault_lock),
                     onClick = {
                         haptics.tap()
                         onClose()
@@ -105,7 +106,7 @@ fun VaultScreen(
             ) {
                 OrionChoicePill(
                     selected = false,
-                    label = "Restore all",
+                    label = stringResource(R.string.vault_restore_all),
                     icon = Icons.Outlined.Restore,
                     onClick = {
                         haptics.tap()
@@ -114,7 +115,7 @@ fun VaultScreen(
                 )
                 OrionChoicePill(
                     selected = true,
-                    label = "Lock Vault",
+                    label = stringResource(R.string.vault_lock),
                     icon = Icons.Outlined.Lock,
                     onClick = {
                         haptics.tap()
@@ -139,8 +140,8 @@ fun VaultScreen(
                 state.vaultFiles.isEmpty() -> {
                     OrionEmptyState(
                         icon = Icons.Outlined.EnhancedEncryption,
-                        title = "Vault is empty",
-                        body = "Select any file or folder with a long press and tap Vault to keep it safely out of other apps.",
+                        title = stringResource(R.string.vault_empty),
+                        body = stringResource(R.string.vault_empty_hint),
                         accent = ExpressiveColors.OrionIndigo
                     )
                 }
@@ -229,8 +230,8 @@ fun VaultScreen(
     if (fileToDeleteForever != null) {
         val file = fileToDeleteForever!!
         ExpressiveConfirmationSheet(
-            title = "Delete permanently from Vault?",
-            subtitle = "\"${file.name}\" will be permanently removed and cannot be recovered.",
+            title = stringResource(R.string.vault_delete_title),
+            subtitle = stringResource(R.string.vault_delete_msg, file.name),
             confirmLabel = "Delete",
             cancelLabel = "Cancel",
             onConfirm = {
@@ -247,9 +248,9 @@ fun VaultScreen(
 
     if (showRestoreAllConfirm) {
         ExpressiveConfirmationSheet(
-            title = "Restore all items?",
-            subtitle = "All $countText in the Vault will be moved back to their original folders.",
-            confirmLabel = "Restore all",
+            title = stringResource(R.string.vault_restore_all_title),
+            subtitle = stringResource(R.string.vault_restore_all_msg, countText),
+            confirmLabel = stringResource(R.string.vault_restore_all),
             cancelLabel = "Cancel",
             onConfirm = {
                 haptics.tap()
@@ -307,7 +308,7 @@ private fun VaultListRow(
             )
             val dateStr = DateFormat.format("MMM d", file.lastModified)
             Text(
-                text = "${file.size} · Vaulted $dateStr",
+                text = stringResource(R.string.vault_item_meta, file.size, dateStr),
                 fontFamily = LocalAppFont.current,
                 fontSize = 12.sp,
                 color = colors.muted
@@ -318,7 +319,7 @@ private fun VaultListRow(
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
+                    contentDescription = stringResource(R.string.home_options),
                     tint = colors.muted
                 )
             }
@@ -331,7 +332,7 @@ private fun VaultListRow(
                 if (file.type != "folder") {
                     DropdownMenuItem(
                         leadingIcon = { Icon(Icons.Outlined.Visibility, contentDescription = null, tint = colors.text) },
-                        text = { Text("Open", fontFamily = LocalAppFont.current, color = colors.text) },
+                        text = { Text(stringResource(R.string.vault_open), fontFamily = LocalAppFont.current, color = colors.text) },
                         onClick = {
                             menuExpanded = false
                             onOpen()
@@ -340,7 +341,7 @@ private fun VaultListRow(
                 }
                 DropdownMenuItem(
                     leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null, tint = colors.text) },
-                    text = { Text("Restore to original location", fontFamily = LocalAppFont.current, color = colors.text) },
+                    text = { Text(stringResource(R.string.vault_restore_original), fontFamily = LocalAppFont.current, color = colors.text) },
                     onClick = {
                         menuExpanded = false
                         onRestore()
@@ -348,7 +349,7 @@ private fun VaultListRow(
                 )
                 DropdownMenuItem(
                     leadingIcon = { Icon(Icons.Outlined.DeleteForever, contentDescription = null, tint = ExpressiveColors.OrionRose) },
-                    text = { Text("Delete forever", fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
+                    text = { Text(stringResource(R.string.vault_delete_forever), fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
                     onClick = {
                         menuExpanded = false
                         onDeleteForever()
@@ -418,7 +419,7 @@ private fun VaultGridCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Options",
+                        contentDescription = stringResource(R.string.home_options),
                         tint = Color.White,
                         modifier = Modifier.size(16.dp)
                     )
@@ -430,16 +431,16 @@ private fun VaultGridCard(
                     ) {
                         if (file.type != "folder") {
                             DropdownMenuItem(
-                                text = { Text("Open", fontFamily = LocalAppFont.current, color = colors.text) },
+                                text = { Text(stringResource(R.string.vault_open), fontFamily = LocalAppFont.current, color = colors.text) },
                                 onClick = { menuExpanded = false; onOpen() }
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Restore", fontFamily = LocalAppFont.current, color = colors.text) },
+                            text = { Text(stringResource(R.string.vault_restore), fontFamily = LocalAppFont.current, color = colors.text) },
                             onClick = { onRestore(); menuExpanded = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete forever", fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
+                            text = { Text(stringResource(R.string.vault_delete_forever), fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
                             onClick = { onDeleteForever(); menuExpanded = false }
                         )
                     }

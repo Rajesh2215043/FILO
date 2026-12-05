@@ -456,7 +456,7 @@ fun MiniMusicPlayer(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Full Player",
+                            text = stringResource(R.string.music_full_player),
                             fontFamily = LocalAppFont.current,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,

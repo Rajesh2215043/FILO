@@ -1,5 +1,6 @@
 package com.filo.filemanager.ui.expressive
 
+import com.filo.filemanager.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -109,7 +111,7 @@ fun FileInfoBottomSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.common_close),
                         tint = colors.text,
                         modifier = Modifier.size(18.dp)
                     )
@@ -127,13 +129,13 @@ fun FileInfoBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OrionActionTile(
-                    title = "Share",
+                    title = stringResource(R.string.share),
                     icon = Icons.Outlined.Share,
                     accent = ExpressiveColors.OrionBlue,
                     onClick = onShare
                 )
                 OrionActionTile(
-                    title = "Rename",
+                    title = stringResource(R.string.rename_action),
                     icon = Icons.Outlined.Edit,
                     accent = ExpressiveColors.OrionAmber,
                     onClick = onRename
@@ -146,7 +148,7 @@ fun FileInfoBottomSheet(
                     onClick = onToggleHide
                 )
                 OrionActionTile(
-                    title = "Delete",
+                    title = stringResource(R.string.delete_label),
                     icon = Icons.Outlined.Delete,
                     accent = ExpressiveColors.OrionRose,
                     onClick = onDelete
@@ -172,7 +174,7 @@ fun FileInfoBottomSheet(
                     ) {
                         ExpressiveCircularLoader(size = 20.dp, strokeWidth = 2.5.dp, color = colors.accent)
                         Text(
-                            text = "Loading details…",
+                            text = stringResource(R.string.common_loading_details),
                             fontSize = 13.sp,
                             fontFamily = LocalAppFont.current,
                             color = colors.muted
@@ -243,7 +245,7 @@ fun FileInfoBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Location",
+                    text = stringResource(R.string.common_location),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = LocalAppFont.current,

@@ -1,5 +1,6 @@
 package com.filo.filemanager.ui.expressive
 
+import com.filo.filemanager.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -255,7 +257,7 @@ fun OrionSearchHeader(
             ) {
                 Icon(
                     imageVector = leadingIcon,
-                    contentDescription = "FILO",
+                    contentDescription = stringResource(R.string.app_name),
                     tint = colors.ink,
                     modifier = Modifier.size(21.dp)
                 )
@@ -303,7 +305,7 @@ fun OrionSearchHeader(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Clear",
+                        contentDescription = stringResource(R.string.clear_content_desc),
                         tint = colors.muted,
                         modifier = Modifier.size(18.dp)
                     )
@@ -351,7 +353,7 @@ fun OrionTrashIconButton(
         ) {
             Icon(
                 imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = "Recycle Bin",
+                contentDescription = stringResource(R.string.trash),
                 tint = colors.text,
                 modifier = Modifier.size(23.dp)
             )
@@ -403,7 +405,7 @@ fun OrionSettingsAndTrashActions(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Settings",
+                    contentDescription = stringResource(R.string.settings_title),
                     tint = colors.text,
                     modifier = Modifier.size(23.dp)
                 )
@@ -573,7 +575,7 @@ fun OrionSectionHeader(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = "See all $title",
+                    contentDescription = stringResource(R.string.home_see_all, title),
                     tint = colors.text,
                     modifier = Modifier.size(19.dp)
                 )
@@ -918,7 +920,7 @@ fun OrionTopBar(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = stringResource(R.string.common_back),
                 tint = colors.text,
                 modifier = Modifier.size(20.dp)
             )

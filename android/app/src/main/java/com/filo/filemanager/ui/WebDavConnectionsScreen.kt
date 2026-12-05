@@ -97,7 +97,7 @@ fun WebDavConnectionsDialog(
                 )
 
                 OrionSheetTitle(
-                    title = "WebDAV Connections",
+                    title = stringResource(R.string.conn_webdav_title),
                     subtitle = "${webdavConnections.size} saved connections",
                     icon = Icons.Outlined.CloudSync,
                     accent = ExpressiveColors.OrionPurple
@@ -365,8 +365,8 @@ fun WebDavFormDialog(
             )
 
             OrionSheetTitle(
-                title = "Add WebDAV Connection",
-                subtitle = "Connect to your WebDAV server",
+                title = stringResource(R.string.conn_add_webdav),
+                subtitle = stringResource(R.string.conn_add_webdav_sub),
                 icon = Icons.Outlined.CloudSync,
                 accent = ExpressiveColors.OrionPurple
             )
@@ -403,7 +403,7 @@ fun WebDavFormDialog(
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it },
-                    label = { Text("Server URL", fontFamily = LocalAppFont.current) },
+                    label = { Text(stringResource(R.string.conn_server_url), fontFamily = LocalAppFont.current) },
                     placeholder = { Text("https://example.com/dav/", fontFamily = LocalAppFont.current, color = colors.muted.copy(alpha = 0.6f)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -453,7 +453,7 @@ fun WebDavFormDialog(
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Text(
-                        text = "Allow self-signed certificate",
+                        text = stringResource(R.string.conn_allow_self_signed),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = LocalAppFont.current,
@@ -523,7 +523,7 @@ fun WebDavFormDialog(
                     )
                 ) {
                     Text(
-                        text = "Connect",
+                        text = stringResource(R.string.connect_action),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = LocalAppFont.current

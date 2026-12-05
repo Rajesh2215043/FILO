@@ -1,5 +1,6 @@
 package com.filo.filemanager
 
+import com.filo.filemanager.R
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -83,7 +84,7 @@ class MainActivity : FragmentActivity() {
                     ) {
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = {},
-                            title = { androidx.compose.material3.Text("App Crashed!") },
+                            title = { androidx.compose.material3.Text(getString(R.string.crash_title)) },
                             text = { 
                                 androidx.compose.foundation.lazy.LazyColumn { 
                                     item { androidx.compose.material3.Text(text, style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)) } 
@@ -93,14 +94,14 @@ class MainActivity : FragmentActivity() {
                                 androidx.compose.material3.TextButton(onClick = {
                                     val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                     clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Crash Log", text))
-                                    android.widget.Toast.makeText(this@MainActivity, "Crash log copied to clipboard", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(this@MainActivity, getString(R.string.crash_log_copied), android.widget.Toast.LENGTH_SHORT).show()
                                 }) {
-                                    androidx.compose.material3.Text("Copy Log")
+                                    androidx.compose.material3.Text(getString(R.string.crash_copy_log))
                                 }
                             },
                             dismissButton = {
                                 androidx.compose.material3.TextButton(onClick = { finish() }) {
-                                    androidx.compose.material3.Text("Close")
+                                    androidx.compose.material3.Text(getString(R.string.close))
                                 }
                             }
                         )
@@ -285,7 +286,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
                             } catch (e: Exception) {
-                                viewModel.showToast("Shizuku not detected or not running")
+                                viewModel.showToastRes(R.string.msg_shizuku_not_running)
                             }
                         }
                         is AppAction.ShowToast -> viewModel.showToast(action.message)
