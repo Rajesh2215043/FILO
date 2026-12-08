@@ -34,7 +34,7 @@ fun CreateBottomSheet(
     onDismissRequest: () -> Unit,
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
-    onAddCloud: () -> Unit,
+    onAddCloud: () -> Unit = {},
     onReceive: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -66,7 +66,7 @@ fun CreateBottomSheet(
 
             OrionSheetTitle(
                 title = stringResource(R.string.create_title),
-                subtitle = "Create items, mount drives, or receive nearby",
+                subtitle = "Create folders, files, or receive nearby",
                 icon = Icons.Outlined.AddCircleOutline,
                 accent = colors.accent
             )
@@ -96,16 +96,6 @@ fun CreateBottomSheet(
                     onClick = {
                         onDismissRequest()
                         onNewFile()
-                    }
-                )
-                CreateTileItem(
-                    title = stringResource(R.string.add_cloud),
-                    icon = Icons.Outlined.CloudUpload,
-                    accent = ExpressiveColors.OrionPurple,
-                    blobIndex = 2,
-                    onClick = {
-                        onDismissRequest()
-                        onAddCloud()
                     }
                 )
                 CreateTileItem(

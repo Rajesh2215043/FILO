@@ -34,6 +34,30 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 enum class DarkSurfaceStyle { STANDARD, AMOLED }
 
+enum class CardSurfaceStyle(val label: String) {
+    OUTLINED("Outlined"),
+    ELEVATED("Crisp"),
+    MINIMAL("Borderless")
+}
+
+enum class BackgroundStyle(val label: String) {
+    FILO_RINGS("FILO Rings"),
+    SOFT_GLOW("Ambient Glow"),
+    CLEAN("Pure Solid")
+}
+
+enum class MotionSpeed(val label: String) {
+    EXPRESSIVE("Expressive"),
+    SNAPPY("Snappy"),
+    REDUCED("Reduced")
+}
+
+enum class ListDensity(val label: String) {
+    COMPACT("Compact"),
+    DEFAULT("Balanced"),
+    COZY("Cozy")
+}
+
 enum class ConnectionStatus { Idle, Connecting, Connected, Error }
 
 @androidx.compose.runtime.Immutable
@@ -248,6 +272,12 @@ data class AppState(
     val invertText: Boolean = false,
     val gridColumns: Int = 2,
     val cornerRoundness: Float = 0.5f,
+    val cardSurfaceStyle: CardSurfaceStyle = CardSurfaceStyle.OUTLINED,
+    val backgroundStyle: BackgroundStyle = BackgroundStyle.FILO_RINGS,
+    val motionSpeed: MotionSpeed = MotionSpeed.EXPRESSIVE,
+    val listDensity: ListDensity = ListDensity.DEFAULT,
+    val showNavLabels: Boolean = true,
+    val showFileExtensions: Boolean = true,
     val showCleanerScreen: Boolean = false,
     val authRequestReason: AuthReason? = null,
     val authRequestPath: String? = null,
@@ -448,6 +478,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isListMode = savedIsListMode,
             gridColumns = savedGridColumns,
             cornerRoundness = savedCornerRoundness,
+            cardSurfaceStyle = try { CardSurfaceStyle.valueOf(prefs.getString("card_surface_style", "OUTLINED") ?: "OUTLINED") } catch (_: Exception) { CardSurfaceStyle.OUTLINED },
+            backgroundStyle = try { BackgroundStyle.valueOf(prefs.getString("background_style", "FILO_RINGS") ?: "FILO_RINGS") } catch (_: Exception) { BackgroundStyle.FILO_RINGS },
+            motionSpeed = try { MotionSpeed.valueOf(prefs.getString("motion_speed", "EXPRESSIVE") ?: "EXPRESSIVE") } catch (_: Exception) { MotionSpeed.EXPRESSIVE },
+            listDensity = try { ListDensity.valueOf(prefs.getString("list_density", "DEFAULT") ?: "DEFAULT") } catch (_: Exception) { ListDensity.DEFAULT },
+            showNavLabels = prefs.getBoolean("show_nav_labels", true),
+            showFileExtensions = prefs.getBoolean("show_file_extensions", true),
             miniPlayerAutoCloseSeconds = savedMiniPlayerAutoClose,
             isRecycleBinEnabled = prefs.getBoolean("recycle_bin_enabled", true),
             recycleBinRetentionValue = prefs.getInt("recycle_bin_retention_value", 7),
@@ -822,6 +858,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 val newFiles = filtered.toImmutableList()
                 _state.update {
+                    if (it.query.isNotBlank()) return@update it
                     val rootPath = Environment.getExternalStorageDirectory().absolutePath
                     val newCache = if (it.query.isEmpty()) {
                         var c = it.folderCache.put(location, newFiles)
@@ -1144,7 +1181,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val cachedFiles = current.folderCache[effectiveLocation] ?: kotlinx.collections.immutable.persistentListOf()
-        val resetFilter = if (effectiveLocation.startsWith("/")) "all" else current.filter
+        val resetFilter = if (effectiveLocation.startsWith("/") || effectiveLocation == "home") "all" else current.filter
         val newBrowseLoc = if (effectiveLocation.startsWith("/") && effectiveLocation != "home") effectiveLocation else current.lastBrowseLocation
 
         val stId = getStorageIdForLocation(effectiveLocation, current.sdCardPath ?: realSd)
@@ -1163,11 +1200,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         val locationChanged = effectiveLocation != current.location
+        if (locationChanged) {
+            searchJob?.cancel()
+        }
         _state.update {
             it.copy(
                 location = effectiveLocation,
                 currentFolderName = folderName,
                 driveFolderStack = newStack,
+                query = if (locationChanged) "" else it.query,
                 isLoading = cachedFiles.isEmpty(),
                 files = if (cachedFiles.isNotEmpty()) cachedFiles else if (effectiveLocation.startsWith("category/")) persistentListOf() else it.files,
                 lastBrowseLocation = newBrowseLoc,
@@ -1289,23 +1330,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setQuery(query: String) {
         _state.update { it.copy(query = query) }
         searchJob?.cancel()
-        
-        if (query.isEmpty()) {
-            updateFilteredFiles()
+
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) {
+            if (query.isEmpty()) {
+                if (rawFiles.isEmpty() && _state.value.location != "send") {
+                    loadFiles(_state.value.location)
+                } else {
+                    _state.update { it.copy(isLoading = false) }
+                    updateFilteredFiles()
+                }
+            } else {
+                _state.update { it.copy(isLoading = false, files = kotlinx.collections.immutable.persistentListOf()) }
+            }
         } else {
+            loadJob?.cancel()
             _state.update { it.copy(isLoading = true, files = kotlinx.collections.immutable.persistentListOf()) }
             searchJob = viewModelScope.launch(Dispatchers.Default) {
                 val st = _state.value
-                val isLocal = !(st.location == "mega" || st.location.startsWith("mega_id:") || st.location.startsWith("smb_") || st.location.startsWith("ftp_") || st.location.startsWith("sftp_") || st.location.startsWith("webdav_") || st.location.startsWith("nextcloud_") || st.location == "drive" || st.location.startsWith("drive_id:") || st.location == "recent" || st.location == "pinned")
-                
+                val isLocal = !(st.location == "mega" || st.location.startsWith("mega_id:") || st.location.startsWith("smb_") || st.location.startsWith("ftp_") || st.location.startsWith("sftp_") || st.location.startsWith("webdav_") || st.location.startsWith("nextcloud_") || st.location == "dropbox" || st.location.startsWith("dropbox_id:") || st.location == "drive" || st.location.startsWith("drive_id:") || st.location == "recent" || st.location == "pinned")
+
                 val results = if (isLocal) {
-                    repository.searchLocalFiles(st.location, query, st.showHiddenFiles)
+                    repository.searchLocalFiles(st.location, cleanQuery, st.showHiddenFiles)
                 } else {
-                    rawFiles.filter { it.name.contains(query, ignoreCase = true) && (st.showHiddenFiles || !it.isHidden) }
+                    rawFiles.filter { it.name.contains(cleanQuery, ignoreCase = true) && (st.showHiddenFiles || !it.isHidden) }
                 }
-                
+
                 val filtered = applyFiltersAndSort(results, st)
-                _state.update { it.copy(isLoading = false, files = filtered.toImmutableList()) }
+                _state.update { current ->
+                    if (current.query.trim() == cleanQuery) {
+                        current.copy(isLoading = false, files = filtered.toImmutableList())
+                    } else {
+                        current
+                    }
+                }
             }
         }
     }
@@ -1335,14 +1393,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applyFiltersAndSort(raw: List<FileItem>, st: AppState): List<FileItem> {
+        val cleanQuery = st.query.trim()
         return raw.filter {
             val hiddenMatch = st.showHiddenFiles || !it.isHidden
-            val filterMatch = st.location.startsWith("category/") || st.filter == "all" || 
+            val filterMatch = st.location == "home" || st.location.startsWith("category/") || st.filter == "all" || 
                 (st.filter == "music" && it.type == "audio") ||
                 (st.filter == "apk" && it.type == "apk") ||
                 (st.filter == "media" && (it.type == "image" || it.type == "video" || it.type == "audio")) ||
                 (st.filter == "doc" && it.kind == "doc")
-            val searchMatch = it.name.contains(st.query, ignoreCase = true)
+            val searchMatch = cleanQuery.isEmpty() || it.name.contains(cleanQuery, ignoreCase = true)
             hiddenMatch && filterMatch && searchMatch
         }.sortedWith(
             when (st.sortMode) {
@@ -2202,6 +2261,94 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(themeLightnessOffset = offset) }
     }
 
+    fun setCardSurfaceStyle(style: CardSurfaceStyle) {
+        prefs.edit().putString("card_surface_style", style.name).apply()
+        _state.update { it.copy(cardSurfaceStyle = style) }
+    }
+
+    fun setBackgroundStyle(style: BackgroundStyle) {
+        prefs.edit().putString("background_style", style.name).apply()
+        _state.update { it.copy(backgroundStyle = style) }
+    }
+
+    fun setMotionSpeed(speed: MotionSpeed) {
+        prefs.edit().putString("motion_speed", speed.name).apply()
+        _state.update { it.copy(motionSpeed = speed) }
+    }
+
+    fun setListDensity(density: ListDensity) {
+        prefs.edit().putString("list_density", density.name).apply()
+        _state.update { it.copy(listDensity = density) }
+    }
+
+    fun setShowNavLabels(show: Boolean) {
+        prefs.edit().putBoolean("show_nav_labels", show).apply()
+        _state.update { it.copy(showNavLabels = show) }
+    }
+
+    fun setShowFileExtensions(show: Boolean) {
+        prefs.edit().putBoolean("show_file_extensions", show).apply()
+        _state.update { it.copy(showFileExtensions = show) }
+    }
+
+    fun resetLookAndFeel() {
+        prefs.edit()
+            .putString("theme_mode", ThemeMode.SYSTEM.name)
+            .putString("themeMode", ThemeMode.SYSTEM.name)
+            .putString("dark_surface_style", DarkSurfaceStyle.STANDARD.name)
+            .putBoolean("is_monochrome", false)
+            .putFloat("theme_hue", 14f)
+            .putFloat("themeHue", 14f)
+            .remove("theme_hue_explicit")
+            .putFloat("theme_lightness", 0f)
+            .putBoolean("theme_dynamic", false)
+            .putBoolean("useDynamicSystemTheme", false)
+            .remove("theme_dynamic_explicit")
+            .putString("icon_shape", IconShapeType.COOKIE.name)
+            .putString("font_style", "Outfit")
+            .putStringSet("text_decorations", emptySet())
+            .putFloat("main_text_scale", 1.0f)
+            .putFloat("sub_text_scale", 1.0f)
+            .putBoolean("invert_text", false)
+            .putInt("grid_columns", 2)
+            .putFloat("corner_roundness", 0.5f)
+            .putBoolean("is_list_mode", false)
+            .putString("card_surface_style", CardSurfaceStyle.OUTLINED.name)
+            .putString("background_style", BackgroundStyle.FILO_RINGS.name)
+            .putString("motion_speed", MotionSpeed.EXPRESSIVE.name)
+            .putString("list_density", ListDensity.DEFAULT.name)
+            .putBoolean("show_nav_labels", true)
+            .putBoolean("show_file_extensions", true)
+            .apply()
+        _state.update {
+            it.copy(
+                themeMode = ThemeMode.SYSTEM,
+                darkSurfaceStyle = DarkSurfaceStyle.STANDARD,
+                isMonochrome = false,
+                themeHue = 14f,
+                themeLightnessOffset = 0f,
+                useDynamicSystemTheme = false,
+                iconShapeSetting = IconShapeType.COOKIE,
+                activeIconShape = IconShapeType.COOKIE,
+                fontStyle = "Outfit",
+                textDecorations = persistentSetOf(),
+                mainTextScale = 1.0f,
+                subTextScale = 1.0f,
+                invertText = false,
+                gridColumns = 2,
+                cornerRoundness = 0.5f,
+                isListMode = false,
+                cardSurfaceStyle = CardSurfaceStyle.OUTLINED,
+                backgroundStyle = BackgroundStyle.FILO_RINGS,
+                motionSpeed = MotionSpeed.EXPRESSIVE,
+                listDensity = ListDensity.DEFAULT,
+                showNavLabels = true,
+                showFileExtensions = true
+            )
+        }
+        showToast("Look & feel reset to defaults")
+    }
+
     fun setGoogleDriveAuthStatus(isAuthenticated: Boolean, email: String?) {
         _state.update { it.copy(isGoogleDriveAuthenticated = isAuthenticated, googleDriveAccountEmail = email, errorMessage = null) }
     }
@@ -2753,125 +2900,176 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     // Music Player Implementation
     private var exoPlayer: androidx.media3.exoplayer.ExoPlayer? = null
+    private var castAudioPlayer: androidx.media3.cast.CastPlayer? = null
+    private val activeAudioPlayer: androidx.media3.common.Player?
+        get() = castAudioPlayer ?: exoPlayer
     private var musicJob: kotlinx.coroutines.Job? = null
     private var closePlayerJob: kotlinx.coroutines.Job? = null
-    
+
     fun playAudio(file: FileItem) {
         if (exoPlayer == null) {
-            exoPlayer = androidx.media3.exoplayer.ExoPlayer.Builder(getApplication()).build().apply {
-                addListener(object : androidx.media3.common.Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        _state.update { it.copy(isAudioPlaying = isPlaying) }
-                        if (isPlaying) {
-                            closePlayerJob?.cancel()
-                        } else {
-                            closePlayerJob?.cancel()
-                            val timeoutSec = _state.value.miniPlayerAutoCloseSeconds
-                            if (timeoutSec > 0) {
-                                closePlayerJob = viewModelScope.launch {
-                                    kotlinx.coroutines.delay(timeoutSec * 1000L)
-                                    stopAudio()
-                                }
+            val localPlayer = androidx.media3.exoplayer.ExoPlayer.Builder(getApplication()).build()
+            exoPlayer = localPlayer
+            val castWrapper = com.filo.filemanager.cast.FiloCastManager.buildCastPlayer(getApplication(), localPlayer)
+            castAudioPlayer = castWrapper
+
+            val player = castWrapper ?: localPlayer
+            player.addListener(object : androidx.media3.common.Player.Listener {
+                override fun onDeviceInfoChanged(deviceInfo: androidx.media3.common.DeviceInfo) {
+                    if (deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE) {
+                        val title = _state.value.audioTitle.ifEmpty { _state.value.currentAudioFile?.name ?: "" }
+                        com.filo.filemanager.cast.FiloCastManager.updateActiveMedia(
+                            com.filo.filemanager.cast.CastMediaKind.AUDIO,
+                            title
+                        )
+                    } else {
+                        com.filo.filemanager.cast.FiloCastManager.updateActiveMedia(
+                            com.filo.filemanager.cast.CastMediaKind.NONE,
+                            null
+                        )
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    _state.update { it.copy(isAudioPlaying = isPlaying) }
+                    if (isPlaying) {
+                        closePlayerJob?.cancel()
+                    } else {
+                        closePlayerJob?.cancel()
+                        val timeoutSec = _state.value.miniPlayerAutoCloseSeconds
+                        val isRemote = player.deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE
+                        if (timeoutSec > 0 && !isRemote) {
+                            closePlayerJob = viewModelScope.launch {
+                                kotlinx.coroutines.delay(timeoutSec * 1000L)
+                                stopAudio()
                             }
                         }
                     }
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == androidx.media3.common.Player.STATE_READY) {
-                            _state.update { it.copy(audioDuration = duration.coerceAtLeast(0L)) }
-                        } else if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
-                            _audioPosition.value = 0L
-                            _state.update { it.copy(isAudioPlaying = false) }
-                            seekTo(0)
-                        }
+                }
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == androidx.media3.common.Player.STATE_READY) {
+                        _state.update { it.copy(audioDuration = player.duration.coerceAtLeast(0L)) }
+                    } else if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                        _audioPosition.value = 0L
+                        _state.update { it.copy(isAudioPlaying = false) }
+                        player.seekTo(0)
                     }
-                    override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
-                        _state.update {
-                            it.copy(
-                                audioTitle = mediaMetadata.title?.toString() ?: it.audioTitle,
-                                audioArtist = mediaMetadata.artist?.toString() ?: it.audioArtist,
-                                audioArtworkData = mediaMetadata.artworkData ?: it.audioArtworkData
-                            )
-                        }
+                }
+                override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                    _state.update {
+                        it.copy(
+                            audioTitle = mediaMetadata.title?.toString() ?: it.audioTitle,
+                            audioArtist = mediaMetadata.artist?.toString() ?: it.audioArtist,
+                            audioArtworkData = mediaMetadata.artworkData ?: it.audioArtworkData
+                        )
                     }
-                })
-            }
+                }
+            })
+
             musicJob = viewModelScope.launch {
-                while(true) {
-                    val p = exoPlayer
+                while (true) {
+                    val p = activeAudioPlayer
                     if (p != null && p.isPlaying) {
-                        _audioPosition.value = p.currentPosition
+                        _audioPosition.value = p.currentPosition.coerceAtLeast(0L)
+                        val dur = p.duration
+                        if (dur > 0L && _state.value.audioDuration != dur) {
+                            _state.update { it.copy(audioDuration = dur) }
+                        }
                     }
                     kotlinx.coroutines.delay(500)
                 }
             }
         }
-        
-        val uri = if (file.path.startsWith("drive_id:")) {
-            android.net.Uri.parse(file.path)
-        } else if (file.path.startsWith("content://")) {
-            android.net.Uri.parse(file.path)
-        } else {
-            android.net.Uri.fromFile(java.io.File(file.path))
-        }
 
-        val mediaItem = androidx.media3.common.MediaItem.fromUri(uri)
-        exoPlayer?.setMediaItem(mediaItem)
-        exoPlayer?.prepare()
-        exoPlayer?.play()
-        
-        _state.update { 
+        _state.update {
             it.copy(
                 currentAudioFile = file,
                 audioTitle = file.name,
                 audioArtist = "Unknown Artist",
                 audioArtworkData = null
-            ) 
+            )
         }
-        
+
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            var metaTitle: String? = null
+            var metaArtist: String? = null
+            var metaArt: ByteArray? = null
+
+            val localUri = if (file.path.startsWith("drive_id:") || file.path.startsWith("content://")) {
+                android.net.Uri.parse(file.path)
+            } else {
+                android.net.Uri.fromFile(java.io.File(file.path))
+            }
+
             try {
                 val retriever = android.media.MediaMetadataRetriever()
                 if (file.path.startsWith("content://")) {
-                    retriever.setDataSource(getApplication(), uri)
+                    retriever.setDataSource(getApplication(), localUri)
                 } else if (!file.path.startsWith("drive_id:")) {
                     retriever.setDataSource(file.path)
-                } else {
-                    return@launch
                 }
-                val title = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
-                val artist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                val art = retriever.embeddedPicture
+                metaTitle = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
+                metaArtist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                metaArt = retriever.embeddedPicture
                 retriever.release()
-                
-                _state.update {
-                    it.copy(
-                        audioTitle = title ?: it.audioTitle,
-                        audioArtist = artist ?: it.audioArtist,
-                        audioArtworkData = art ?: it.audioArtworkData
-                    )
-                }
             } catch (e: Exception) {
                 e.printStackTrace()
+            }
+
+            val resolvedTitle = metaTitle ?: file.name
+            val resolvedArtist = metaArtist ?: "Unknown Artist"
+            _state.update {
+                it.copy(
+                    audioTitle = resolvedTitle,
+                    audioArtist = resolvedArtist,
+                    audioArtworkData = metaArt ?: it.audioArtworkData
+                )
+            }
+
+            com.filo.filemanager.cast.CastMediaHttpServer.ensureStarted(getApplication())
+            val isRemote = activeAudioPlayer?.deviceInfo?.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE ||
+                com.filo.filemanager.cast.FiloCastManager.castState.value.isConnected
+            val mediaItem = com.filo.filemanager.cast.FiloCastManager.buildCastAwareMediaItem(
+                context = getApplication(),
+                path = file.path,
+                title = resolvedTitle,
+                artist = resolvedArtist,
+                artworkBytes = metaArt,
+                isRemoteActive = isRemote
+            )
+            if (isRemote) {
+                com.filo.filemanager.cast.FiloCastManager.updateActiveMedia(
+                    com.filo.filemanager.cast.CastMediaKind.AUDIO,
+                    resolvedTitle
+                )
+            }
+
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                activeAudioPlayer?.let { p ->
+                    p.setMediaItem(mediaItem)
+                    p.prepare()
+                    p.play()
+                }
             }
         }
     }
     
     fun toggleAudioPlayback() {
-        exoPlayer?.let {
+        activeAudioPlayer?.let {
             if (it.isPlaying) it.pause() else it.play()
         }
     }
-    
+
     fun seekAudio(position: Long) {
-        exoPlayer?.seekTo(position)
+        activeAudioPlayer?.seekTo(position)
         _audioPosition.value = position
     }
-    
+
     fun stopAudio() {
-        exoPlayer?.stop()
-        exoPlayer?.clearMediaItems()
+        activeAudioPlayer?.stop()
+        activeAudioPlayer?.clearMediaItems()
         _audioPosition.value = 0L
-        _state.update { 
+        _state.update {
             it.copy(
                 currentAudioFile = null,
                 isAudioPlaying = false,
@@ -3520,6 +3718,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         musicJob?.cancel()
+        castAudioPlayer?.release()
+        castAudioPlayer = null
         exoPlayer?.release()
         exoPlayer = null
         ftpProvider.disconnect()

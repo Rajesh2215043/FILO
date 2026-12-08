@@ -144,7 +144,7 @@ fun ExpressiveHomeScreen(
                 onQueryChange = { onAction(AppAction.SetQuery(it)) },
                 placeholder = stringResource(R.string.search_files_hint),
                 leadingIcon = Icons.Outlined.Folder,
-                onLeadingClick = onMenuClick,
+                onLeadingClick = null,
                 onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
                 onMenuClick = onMenuClick,
                 trailingPillIcon = Icons.Default.AutoAwesome,
@@ -165,7 +165,11 @@ fun ExpressiveHomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val metaLabel = if (state.query.isNotEmpty()) {
-                    "${displayedFiles.size} results · \"${state.query}\""
+                    if (state.isLoading && displayedFiles.isEmpty()) {
+                        "Searching \"${state.query}\"…"
+                    } else {
+                        "${displayedFiles.size} results · \"${state.query}\""
+                    }
                 } else {
                     val connSuffix = if (storages.size > 1) " · ${storages.size} storages" else " · Internal storage"
                     "%.1f GB free".format(state.storageFreeGb) + connSuffix
@@ -179,28 +183,6 @@ fun ExpressiveHomeScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenNewConnection)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AddCircleOutline,
-                        contentDescription = null,
-                        tint = colors.text,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.add_connection),
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.text
-                    )
-                }
             }
         }
 
@@ -270,12 +252,16 @@ fun ExpressiveHomeScreen(
         if (state.query.isNotEmpty()) {
             item(key = "files_title", contentType = "section_header") {
                 OrionSectionHeader(
-                    title = "Search results (${displayedFiles.size})",
+                    title = if (state.isLoading && displayedFiles.isEmpty()) "Searching…" else "Search results (${displayedFiles.size})",
                     modifier = Modifier.padding(top = 10.dp)
                 )
             }
 
-            if (displayedFiles.isEmpty()) {
+            if (state.isLoading && displayedFiles.isEmpty()) {
+                item(key = "files_loading", contentType = "loading_skeleton") {
+                    OrionListSkeleton(rows = 6)
+                }
+            } else if (displayedFiles.isEmpty()) {
                 item(key = "files_empty", contentType = "empty_state") {
                     OrionEmptyState(
                         icon = Icons.Outlined.SearchOff,
@@ -326,39 +312,6 @@ fun ExpressiveHomeScreen(
                 val stId = com.filo.filemanager.getStorageIdForLocation(location, state.sdCardPath)
                 onAction(AppAction.SwitchToStorage(stId, location))
                 showStorageSheet = false
-            },
-            onAddConnection = {
-                showStorageSheet = false
-                onOpenNewConnection()
-            },
-            onLogoutStorage = { storage ->
-                when {
-                    storage.id == "drive" -> onAction(AppAction.SetGoogleDriveAuthStatus(false, null))
-                    storage.id == "mega" -> onAction(AppAction.SetMegaAuthStatus(false, null, null))
-                    storage.id == "dropbox" -> onAction(AppAction.SetDropboxAuthStatus(false, null))
-                    storage.id.startsWith("smb_") -> {
-                        val smbId = storage.id.removePrefix("smb_")
-                        onAction(AppAction.SmbAction.DeleteConnection(smbId))
-                        onAction(AppAction.SmbAction.Disconnect(smbId))
-                    }
-                    storage.id.startsWith("ftp_") -> {
-                        val ftpId = storage.id.removePrefix("ftp_")
-                        onAction(AppAction.FtpAction.DeleteConnection(ftpId))
-                        onAction(AppAction.FtpAction.Disconnect(ftpId))
-                    }
-                    storage.id.startsWith("sftp_") -> {
-                        val sftpId = storage.id.removePrefix("sftp_")
-                        onAction(AppAction.SftpAction.DeleteConnection(sftpId))
-                        onAction(AppAction.SftpAction.Disconnect(sftpId))
-                    }
-                    storage.id.startsWith("webdav_") || storage.id.startsWith("nextcloud_") -> {
-                        val webdavId = storage.id.substringAfter("_")
-                        onAction(AppAction.WebDavAction.DeleteConnection(webdavId))
-                        onAction(AppAction.WebDavAction.Disconnect(webdavId))
-                    }
-                }
-                onAction(AppAction.SwitchToStorage("internal", internalRoot))
-                showStorageSheet = false
             }
         )
     }
@@ -382,7 +335,7 @@ fun ExpressiveHomeHeader(
         onQueryChange = onQueryChange,
         placeholder = stringResource(R.string.search_files_hint),
         leadingIcon = Icons.Outlined.Folder,
-        onLeadingClick = onMenuClick,
+        onLeadingClick = null,
         onSettingsClick = onMenuClick,
         onMenuClick = onMenuClick,
         trailingPillIcon = Icons.Default.AutoAwesome,
@@ -440,125 +393,6 @@ fun getConnectedStorages(state: AppState): List<ConnectedStorageItem> {
                 icon = Icons.Outlined.SdCard,
                 category = "large",
                 gaugeColor = ExpressiveTokens.OrionAmber
-            )
-        )
-    }
-
-    if (state.isGoogleDriveAuthenticated) {
-        val driveTotal = if (state.driveStorageTotalBytes > 0L) {
-            state.driveStorageTotalBytes.toFloat() / (1024f * 1024f * 1024f)
-        } else 15f
-        val driveFree = if (state.driveStorageTotalBytes > 0L) {
-            state.driveStorageFreeBytes.toFloat() / (1024f * 1024f * 1024f)
-        } else 15f
-        items.add(
-            ConnectedStorageItem(
-                id = "drive",
-                name = "Google Drive",
-                detail = state.googleDriveAccountEmail ?: "Connected",
-                totalGb = driveTotal,
-                freeGb = driveFree,
-                location = "drive",
-                icon = Icons.Outlined.Cloud,
-                category = "docs",
-                gaugeColor = ExpressiveTokens.OrionBlue
-            )
-        )
-    }
-
-    if (state.isMegaAuthenticated) {
-        items.add(
-            ConnectedStorageItem(
-                id = "mega",
-                name = "Mega",
-                detail = state.megaAccountEmail ?: "Connected",
-                totalGb = 20f,
-                freeGb = 20f,
-                location = "mega",
-                icon = Icons.Outlined.Cloud,
-                category = "archives",
-                gaugeColor = ExpressiveTokens.OrionRose
-            )
-        )
-    }
-
-    if (state.isDropboxAuthenticated) {
-        items.add(
-            ConnectedStorageItem(
-                id = "dropbox",
-                name = "Dropbox",
-                detail = state.dropboxAccountEmail ?: "Connected",
-                totalGb = 2f,
-                freeGb = 2f,
-                location = "dropbox",
-                icon = Icons.Outlined.Cloud,
-                category = "videos",
-                gaugeColor = ExpressiveTokens.OrionIndigo
-            )
-        )
-    }
-
-    state.smbState.savedConnections.forEach { conn ->
-        items.add(
-            ConnectedStorageItem(
-                id = "smb_${conn.id}",
-                name = conn.displayName.ifBlank { conn.host },
-                detail = "SMB · ${conn.host}",
-                totalGb = 0f,
-                freeGb = 0f,
-                location = "smb_${conn.id}:/",
-                icon = Icons.Outlined.Dns,
-                category = "large",
-                gaugeColor = ExpressiveTokens.OrionTeal
-            )
-        )
-    }
-
-    state.ftpState.savedConnections.forEach { conn ->
-        items.add(
-            ConnectedStorageItem(
-                id = "ftp_${conn.id}",
-                name = conn.displayName.ifBlank { conn.host },
-                detail = "FTP · ${conn.host}",
-                totalGb = 0f,
-                freeGb = 0f,
-                location = "ftp_${conn.id}:/",
-                icon = Icons.Outlined.FolderShared,
-                category = "audio",
-                gaugeColor = ExpressiveTokens.OrionPurple
-            )
-        )
-    }
-
-    state.sftpState.savedConnections.forEach { conn ->
-        items.add(
-            ConnectedStorageItem(
-                id = "sftp_${conn.id}",
-                name = conn.displayName.ifBlank { conn.host },
-                detail = "SFTP · ${conn.host}",
-                totalGb = 0f,
-                freeGb = 0f,
-                location = "sftp_${conn.id}:/",
-                icon = Icons.Outlined.Security,
-                category = "apps",
-                gaugeColor = ExpressiveTokens.OrionSky
-            )
-        )
-    }
-
-    state.webDavState.savedConnections.forEach { conn ->
-        val prefix = if (conn.isNextcloud) "nextcloud" else "webdav"
-        items.add(
-            ConnectedStorageItem(
-                id = "${prefix}_${conn.id}",
-                name = conn.displayName.ifBlank { if (conn.isNextcloud) "Nextcloud" else "WebDAV" },
-                detail = if (conn.isNextcloud) "Nextcloud · ${conn.serverUrl}" else "WebDAV · ${conn.serverUrl}",
-                totalGb = 0f,
-                freeGb = 0f,
-                location = "${prefix}_${conn.id}:/",
-                icon = Icons.Outlined.CloudSync,
-                category = "downloads",
-                gaugeColor = ExpressiveTokens.OrionGreen
             )
         )
     }
@@ -1012,6 +846,18 @@ fun ExpressiveRecentFileRow(
     val colors = ExpressiveTheme.colors
     val isFolder = file.type == "folder"
     val reduced = LocalReducedMotion.current
+    val density = LocalListDensity.current
+    val showExtensions = LocalShowFileExtensions.current
+    val vPad = when (density) {
+        com.filo.filemanager.ListDensity.COMPACT -> 6.dp
+        com.filo.filemanager.ListDensity.DEFAULT -> 10.dp
+        com.filo.filemanager.ListDensity.COZY -> 14.dp
+    }
+    val thumbSize = when (density) {
+        com.filo.filemanager.ListDensity.COMPACT -> 38.dp
+        com.filo.filemanager.ListDensity.DEFAULT -> 44.dp
+        com.filo.filemanager.ListDensity.COZY -> 52.dp
+    }
     val rowBgState = animateColorAsState(
         targetValue = if (isSelected) colors.insetCard else Color.Transparent,
         animationSpec = if (reduced) androidx.compose.animation.core.snap() else ExpressiveMotion.ColorTween,
@@ -1028,7 +874,7 @@ fun ExpressiveRecentFileRow(
                 onClick = onClick,
                 onLongClick = onSelect
             )
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = vPad, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -1042,7 +888,7 @@ fun ExpressiveRecentFileRow(
             ExpressiveFileThumbnail(
                 file = file,
                 isSelected = isSelected,
-                size = 44.dp,
+                size = thumbSize,
                 lobes = cookieLobesForName(file.name)
             )
         }
@@ -1051,7 +897,7 @@ fun ExpressiveRecentFileRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = file.name,
+                text = displayFileName(file, showExtensions),
                 fontFamily = LocalAppFont.current,
                 fontSize = 14.5.sp,
                 lineHeight = 18.sp,
@@ -1094,7 +940,7 @@ fun StorageSwitcherBottomSheet(
     state: AppState,
     onDismissRequest: () -> Unit,
     onSelectStorage: (String) -> Unit,
-    onAddConnection: () -> Unit,
+    onAddConnection: (() -> Unit)? = null,
     currentStorageId: String? = null,
     onLogoutStorage: ((ConnectedStorageItem) -> Unit)? = null
 ) {
@@ -1107,17 +953,7 @@ fun StorageSwitcherBottomSheet(
         state.storageTotalGb,
         state.sdCardPath,
         state.sdCardStorageFreeGb,
-        state.sdCardStorageTotalGb,
-        state.isGoogleDriveAuthenticated,
-        state.googleDriveAccountEmail,
-        state.isMegaAuthenticated,
-        state.megaAccountEmail,
-        state.isDropboxAuthenticated,
-        state.dropboxAccountEmail,
-        state.smbState.savedConnections,
-        state.ftpState.savedConnections,
-        state.sftpState.savedConnections,
-        state.webDavState.savedConnections
+        state.sdCardStorageTotalGb
     ) {
         getConnectedStorages(state)
     }
@@ -1154,7 +990,10 @@ fun StorageSwitcherBottomSheet(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.padding(bottom = if (onAddConnection == null) 10.dp else 0.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 storages.forEachIndexed { idx, storage ->
                     val isSelected = currentStorageId != null && storage.id == currentStorageId
                     val isCloudOrNetwork = storage.id != "internal" && storage.id != "sd"
@@ -1178,56 +1017,60 @@ fun StorageSwitcherBottomSheet(
                 cloudStorages.find { it.id == currentStorageId } ?: cloudStorages.firstOrNull()
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onAddConnection,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.ink
-                    )
+            if (onAddConnection != null || (onLogoutStorage != null && activeCloudStorage != null)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        stringResource(R.string.add_connection),
-                        fontFamily = LocalAppFont.current,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
+                    if (onAddConnection != null) {
+                        Button(
+                            onClick = onAddConnection,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = colors.ink
+                            )
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                stringResource(R.string.add_connection),
+                                fontFamily = LocalAppFont.current,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
 
-                if (onLogoutStorage != null && activeCloudStorage != null) {
-                    val isCloud = activeCloudStorage.id in listOf("drive", "mega", "dropbox")
-                    val (roseBg, roseFg) = orionTonal(ExpressiveTokens.OrionRose)
-                    Button(
-                        onClick = { storageToDisconnect = activeCloudStorage },
-                        modifier = Modifier.height(48.dp),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = roseBg,
-                            contentColor = roseFg
-                        )
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.Logout,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isCloud) stringResource(R.string.logout_action) else stringResource(R.string.disconnect_action),
-                            fontFamily = LocalAppFont.current,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
+                    if (onLogoutStorage != null && activeCloudStorage != null) {
+                        val isCloud = activeCloudStorage.id in listOf("drive", "mega", "dropbox")
+                        val (roseBg, roseFg) = orionTonal(ExpressiveTokens.OrionRose)
+                        Button(
+                            onClick = { storageToDisconnect = activeCloudStorage },
+                            modifier = Modifier.height(48.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = roseBg,
+                                contentColor = roseFg
+                            )
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isCloud) stringResource(R.string.logout_action) else stringResource(R.string.disconnect_action),
+                                fontFamily = LocalAppFont.current,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

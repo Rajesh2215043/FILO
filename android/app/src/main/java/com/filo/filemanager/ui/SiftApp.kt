@@ -139,10 +139,14 @@ fun SiftApp(
         subTextScale = state.subTextScale,
         invertText = state.invertText,
         cornerRoundness = state.cornerRoundness,
-        iconShape = state.activeIconShape
+        iconShape = state.activeIconShape,
+        cardSurfaceStyle = state.cardSurfaceStyle,
+        backgroundStyle = state.backgroundStyle,
+        motionSpeed = state.motionSpeed,
+        listDensity = state.listDensity,
+        showNavLabels = state.showNavLabels,
+        showFileExtensions = state.showFileExtensions
     ) {
-        val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-        val drawerScope = rememberCoroutineScope()
         var returnToCleanerOnCategoryBack by remember { mutableStateOf(false) }
         var returnToSettingsOnCategoryBack by remember { mutableStateOf(false) }
         if (state.showMegaPopup) {
@@ -216,17 +220,6 @@ fun SiftApp(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-        ModalNavigationDrawer(
-            drawerState = drawerState,
-            drawerContent = {
-                DrawerContent(
-                    state = state,
-                    onAction = onAction,
-                    cornerRoundness = state.cornerRoundness,
-                    onCloseDrawer = { drawerScope.launch { drawerState.close() } }
-                )
-            }
-        ) {
         Surface(
             color = com.filo.filemanager.ui.expressive.ExpressiveTheme.colors.bg,
             contentColor = MaterialTheme.colorScheme.onBackground,
@@ -250,11 +243,8 @@ fun SiftApp(
                         state = state,
                         currentLocation = state.location,
                         cornerRoundness = state.cornerRoundness,
-                        onLocationSelected = { 
+                        onLocationSelected = {
                             onAction(AppAction.SetLocation(it))
-                            if (it == "drive" && !state.isGoogleDriveAuthenticated && !state.isMegaAuthenticated && !state.isDropboxAuthenticated) {
-                                onAction(AppAction.SetErrorMessage("Sign in to a cloud server in the menu first."))
-                            }
                         },
                         modifier = Modifier.width(280.dp)
                     )
@@ -262,7 +252,6 @@ fun SiftApp(
                         state = state,
                         onAction = onAction,
                         snackbarHostState = snackbarHostState,
-                        onDrawerOpen = { drawerScope.launch { drawerState.open() } },
                         returnToCleanerOnCategoryBack = returnToCleanerOnCategoryBack,
                         onResetReturnToCleaner = { returnToCleanerOnCategoryBack = false },
                         onSetReturnToCleaner = { returnToCleanerOnCategoryBack = it },
@@ -286,7 +275,6 @@ fun SiftApp(
                     state = state,
                     onAction = onAction,
                     snackbarHostState = snackbarHostState,
-                    onDrawerOpen = { drawerScope.launch { drawerState.open() } },
                     returnToCleanerOnCategoryBack = returnToCleanerOnCategoryBack,
                     onResetReturnToCleaner = { returnToCleanerOnCategoryBack = false },
                     onSetReturnToCleaner = { returnToCleanerOnCategoryBack = it },
@@ -365,42 +353,43 @@ fun SiftApp(
                             onAction(AppAction.ToggleSelection(file.id))
                             onAction(AppAction.DeleteSelectedFiles)
                             onAction(AppAction.CloseFileViewer)
-                        }
+                        },
+                        onShowToast = { msg -> onAction(AppAction.ShowToast(msg)) }
                     )
                 } else {
-                    val isDocument = viewingFile.name.endsWith(".pdf", true) ||
-                                     viewingFile.name.endsWith(".docx", true) ||
-                                     viewingFile.name.endsWith(".txt", true) ||
-                                     viewingFile.name.endsWith(".json", true) ||
-                                     viewingFile.name.endsWith(".md", true) ||
-                                     viewingFile.name.endsWith(".xml", true) ||
-                                     viewingFile.name.endsWith(".html", true) ||
-                                     viewingFile.name.endsWith(".htm", true) ||
-                                     viewingFile.name.endsWith(".csv", true) ||
-                                     viewingFile.name.endsWith(".log", true) ||
-                                     viewingFile.type == "doc"
-                    if (isDocument) {
-                        DocumentViewerScreen(
-                            fileItem = viewingFile,
-                            onClose = { onAction(AppAction.CloseFileViewer) },
-                            onAction = onAction,
-                            cornerRoundness = state.cornerRoundness
-                        )
-                    } else {
-                        FileViewerScreen(
-                            fileItem = viewingFile,
-                            onClose = { onAction(AppAction.CloseFileViewer) },
-                            cornerRoundness = state.cornerRoundness
-                        )
+                    val isPdfOrDocx = viewingExt == "pdf" || viewingExt == "docx"
+                    val isPlainText = viewingExt in TEXT_VIEWABLE_EXTENSIONS ||
+                        (viewingExt.isEmpty() && viewingFile.name.startsWith("."))
+                    when {
+                        isPdfOrDocx -> {
+                            DocumentViewerScreen(
+                                fileItem = viewingFile,
+                                onClose = { onAction(AppAction.CloseFileViewer) },
+                                onAction = onAction,
+                                cornerRoundness = state.cornerRoundness
+                            )
+                        }
+                        isPlainText || viewingFile.type == "doc" -> {
+                            TextEditorViewerScreen(
+                                fileItem = viewingFile,
+                                onClose = { onAction(AppAction.CloseFileViewer) },
+                                onAction = onAction,
+                                onFileSaved = { onAction(AppAction.Reload) }
+                            )
+                        }
+                        else -> {
+                            FileViewerScreen(
+                                fileItem = viewingFile,
+                                onClose = { onAction(AppAction.CloseFileViewer) },
+                                cornerRoundness = state.cornerRoundness
+                            )
+                        }
                     }
                 }
             }
             }
 
         }
-    }
-
-    } // end ModalNavigationDrawer
 
     if (state.isAppLocked) {
         AppLockOverlay(
@@ -411,185 +400,9 @@ fun SiftApp(
         )
     }
     } // end root Lock Box
-}
-
+    } // end SiftTheme
     } // end CompositionLocalProvider
-
-@Composable
-fun DrawerContent(
-    state: AppState,
-    onAction: (AppAction) -> Unit,
-    cornerRoundness: Float,
-    onCloseDrawer: () -> Unit
-) {
-    val haptics = com.filo.filemanager.haptics.LocalHaptics.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var showGDrivePopup by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var showDropboxPopup by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var showSmbConnections by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var showFtpConnections by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var showSftpConnections by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var showWebDavConnections by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var showNextcloudConnections by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    
-    val launchDrivePicker = rememberDrivePickerLauncher { success, pickedIds ->
-        showGDrivePopup = false
-        if (success) {
-            pickedIds?.let { onAction(AppAction.SetDrivePickedIds(it)) }
-            onCloseDrawer()
-            onAction(AppAction.SetLocation("drive"))
-        }
-    }
-
-    val googleSignInLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val task = com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(result.data)
-        try {
-            val account = task.getResult(com.google.android.gms.common.api.ApiException::class.java)
-            if (account?.email != null) {
-                onAction(AppAction.SetGoogleDriveAuthStatus(true, account.email!!))
-                launchDrivePicker()
-            }
-        } catch (e: Exception) {
-            onAction(AppAction.SetErrorMessage("Google Login Failed: ${e.message}"))
-            showGDrivePopup = false
-        }
-    }
-    ExpressiveDrawerContent(
-        state = state,
-        onAction = onAction,
-        onCloseDrawer = onCloseDrawer,
-        onConnectGoogleDrive = {
-            if (state.isGoogleDriveAuthenticated) {
-                showGDrivePopup = true
-            } else {
-                val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
-                    .requestEmail()
-                    .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
-                    .build()
-                val client = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso)
-                client.signOut().addOnCompleteListener {
-                    googleSignInLauncher.launch(client.signInIntent)
-                }
-            }
-        },
-        onConnectMega = { onAction(AppAction.SetShowMegaPopup(true)) },
-        onConnectDropbox = { showDropboxPopup = true },
-        onConnectNextcloud = { showNextcloudConnections = true },
-        onConnectWebDav = { showWebDavConnections = true },
-        onConnectSftp = { showSftpConnections = true },
-        onConnectFtp = { showFtpConnections = true },
-        onConnectSmb = { showSmbConnections = true }
-    )
-
-    if (showGDrivePopup) {
-        val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
-            .build()
-        val googleSignInClient = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso)
-
-        if (state.isGoogleDriveAuthenticated) {
-            ExpressiveConfirmationSheet(
-                title = "Log out of Google Drive?",
-                subtitle = state.googleDriveAccountEmail ?: "Connected account",
-                confirmLabel = stringResource(R.string.logout_action),
-                cancelLabel = stringResource(R.string.cancel),
-                onConfirm = {
-                    googleSignInClient.signOut().addOnCompleteListener {
-                        onAction(AppAction.SetGoogleDriveAuthStatus(false, null))
-                    }
-                    showGDrivePopup = false
-                    if (state.location.startsWith("drive")) {
-                        onAction(AppAction.SetLocation(android.os.Environment.getExternalStorageDirectory().absolutePath))
-                    }
-                },
-                onDismissRequest = {
-                    showGDrivePopup = false
-                }
-            )
-        }
-    }
-
-
-
-        if (showDropboxPopup) {
-            if (state.isDropboxAuthenticated) {
-                ExpressiveConfirmationSheet(
-                    title = "Log out of Dropbox?",
-                    subtitle = state.dropboxAccountEmail ?: "Connected account",
-                    confirmLabel = stringResource(R.string.logout_action),
-                    cancelLabel = stringResource(R.string.cancel),
-                    onConfirm = {
-                        onAction(AppAction.SetDropboxAuthStatus(false, null))
-                        showDropboxPopup = false
-                        if (state.location.startsWith("dropbox")) {
-                            onAction(AppAction.SetLocation(android.os.Environment.getExternalStorageDirectory().absolutePath))
-                        }
-                    },
-                    onDismissRequest = {
-                        showDropboxPopup = false
-                    }
-                )
-            } else {
-                CloudLoginBottomSheet(
-                    providerName = "Dropbox",
-                    providerIcon = Icons.Outlined.Cloud,
-                    providerCategory = "videos",
-                    registerUrl = "https://dropbox.com/register",
-                    recoveryUrl = "https://www.dropbox.com/forgot",
-                    onLogin = { email, password ->
-                        onAction(AppAction.SetDropboxAuthStatus(true, email))
-                        showDropboxPopup = false
-                    },
-                    onDismissRequest = {
-                        showDropboxPopup = false
-                    }
-                )
-            }
-        }
-
-        if (showSmbConnections) {
-            SmbConnectionsDialog(
-                state = state.smbState,
-                onAction = onAction,
-                onDismiss = { showSmbConnections = false }
-            )
-        }
-
-        if (showFtpConnections) {
-            FtpConnectionsDialog(
-                state = state.ftpState,
-                onAction = onAction,
-                onDismiss = { showFtpConnections = false }
-            )
-        }
-
-        if (showSftpConnections) {
-            SftpConnectionsDialog(
-                state = state.sftpState,
-                onAction = onAction,
-                onDismiss = { showSftpConnections = false }
-            )
-        }
-
-        if (showWebDavConnections) {
-            WebDavConnectionsDialog(
-                state = state.webDavState,
-                onAction = onAction,
-                onDismiss = { showWebDavConnections = false }
-            )
-        }
-
-        if (showNextcloudConnections) {
-            NextcloudConnectionsDialog(
-                state = state.webDavState,
-                onAction = onAction,
-                onDismiss = { showNextcloudConnections = false }
-            )
-        }
-}
+} // end SiftApp
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -597,7 +410,6 @@ fun MainContent(
     state: AppState,
     onAction: (AppAction) -> Unit,
     snackbarHostState: SnackbarHostState,
-    onDrawerOpen: () -> Unit = {},
     returnToCleanerOnCategoryBack: Boolean = false,
     onResetReturnToCleaner: () -> Unit = {},
     onSetReturnToCleaner: (Boolean) -> Unit = {},
@@ -639,19 +451,10 @@ fun MainContent(
     // Search is always visible in the new header design
     var infoDialogFile by remember { mutableStateOf<FileItem?>(null) }
     var fileToDelete by remember { mutableStateOf<FileItem?>(null) }
-    var showSmbConnections by remember { mutableStateOf(false) }
-    var showFtpConnections by remember { mutableStateOf(false) }
-    var showSftpConnections by remember { mutableStateOf(false) }
-    var showWebDavConnections by remember { mutableStateOf(false) }
-    var showNextcloudConnections by remember { mutableStateOf(false) }
-    var showDropboxPopup by remember { mutableStateOf(false) }
     var fileDetails by remember { mutableStateOf<FileDetails?>(null) }
-    var showSortMenu by remember { mutableStateOf(false) }
     var backProgress by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-
     var capturedTargetFolderName by remember { mutableStateOf<String?>(null) }
     var pillNavExpanded by remember { mutableStateOf(false) }
-    var showNewCloudConnectionSheet by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showFirstTimeHideWarning by remember { mutableStateOf(false) }
@@ -858,7 +661,7 @@ fun MainContent(
                     OrionTopBar(
                         title = stringResource(R.string.something_went_wrong),
                         subtitle = "FILO",
-                        onBack = onDrawerOpen,
+                        onBack = { onAction(AppAction.Reload) },
                         actions = {
                             OrionSettingsAndTrashActions(
                                 onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
@@ -1107,10 +910,9 @@ fun MainContent(
                             ExpressiveHomeScreen(
                                 state = state,
                                 onAction = onAction,
-                                onMenuClick = onDrawerOpen,
+                                onMenuClick = {},
                                 onTrashClick = { onAction(com.filo.filemanager.AppAction.SetTrashScreenVisible(true)) },
                                 onOrganiseClick = { onAction(com.filo.filemanager.AppAction.OrganiseDownloads) },
-                                onOpenNewConnection = { showNewCloudConnectionSheet = true },
                                 onFileClick = onFileClickCommon,
                                 onFileMenuClick = { file -> infoDialogFile = file },
                                 modifier = Modifier.fillMaxSize()
@@ -1119,7 +921,7 @@ fun MainContent(
                             ExpressiveSendScreen(
                                 state = state,
                                 onAction = onAction,
-                                onMenuClick = onDrawerOpen,
+                                onMenuClick = {},
                                 onTrashClick = { onAction(com.filo.filemanager.AppAction.SetTrashScreenVisible(true)) },
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -1181,31 +983,9 @@ fun MainContent(
                                 onAction = onAction,
                                 onFileClick = onFileClickCommon,
                                 onFileMenuClick = { file -> infoDialogFile = file },
-                                onMenuClick = onDrawerOpen,
+                                onMenuClick = {},
                                 onTrashClick = { onAction(com.filo.filemanager.AppAction.SetTrashScreenVisible(true)) },
                                 onOrganiseClick = { onAction(com.filo.filemanager.AppAction.OrganiseDownloads) },
-                                onOpenNewConnection = { showNewCloudConnectionSheet = true },
-                                onConnectGoogleDrive = {
-                                    if (state.isGoogleDriveAuthenticated) {
-                                        launchDrivePicker()
-                                    } else {
-                                        val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
-                                            .requestEmail()
-                                            .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
-                                            .build()
-                                        val client = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso)
-                                        client.signOut().addOnCompleteListener {
-                                            googleSignInLauncher.launch(client.signInIntent)
-                                        }
-                                    }
-                                },
-                                onConnectMega = { onAction(com.filo.filemanager.AppAction.SetShowMegaPopup(true)) },
-                                onConnectDropbox = { showDropboxPopup = true },
-                                onConnectNextcloud = { showNextcloudConnections = true },
-                                onConnectWebDav = { showWebDavConnections = true },
-                                onConnectSftp = { showSftpConnections = true },
-                                onConnectFtp = { showFtpConnections = true },
-                                onConnectSmb = { showSmbConnections = true },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1652,7 +1432,7 @@ fun MainContent(
                                     haptics.tap()
                                     onAction(AppAction.MoveSelectedToVault)
                                 },
-                                isFabExpanded = pillNavExpanded || showNewCloudConnectionSheet
+                                isFabExpanded = pillNavExpanded
                             )
 
                             if (pillNavExpanded) {
@@ -1660,38 +1440,7 @@ fun MainContent(
                                     onDismissRequest = { pillNavExpanded = false },
                                     onNewFolder = { showCreateFolderDialog = true },
                                     onNewFile = { showCreateFileDialog = true },
-                                    onAddCloud = {
-                                        pillNavExpanded = false
-                                        showNewCloudConnectionSheet = true
-                                    },
                                     onReceive = { onAction(AppAction.SetLocation("send")) }
-                                )
-                            }
-
-                            if (showNewCloudConnectionSheet) {
-                                NewCloudConnectionSheet(
-                                    onDismissRequest = { showNewCloudConnectionSheet = false },
-                                    onConnectGoogleDrive = {
-                                        if (state.isGoogleDriveAuthenticated) {
-                                            launchDrivePicker()
-                                        } else {
-                                            val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
-                                                .requestEmail()
-                                                .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
-                                                .build()
-                                            val client = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso)
-                                            client.signOut().addOnCompleteListener {
-                                                googleSignInLauncher.launch(client.signInIntent)
-                                            }
-                                        }
-                                    },
-                                    onConnectMega = { onAction(com.filo.filemanager.AppAction.SetShowMegaPopup(true)) },
-                                    onConnectDropbox = { showDropboxPopup = true },
-                                    onConnectNextcloud = { showNextcloudConnections = true },
-                                    onConnectWebDav = { showWebDavConnections = true },
-                                    onConnectSftp = { showSftpConnections = true },
-                                    onConnectFtp = { showFtpConnections = true },
-                                    onConnectSmb = { showSmbConnections = true }
                                 )
                             }
                         }
@@ -2003,82 +1752,6 @@ fun MainContent(
                     showDeleteConfirm = false 
                     fileToDelete = null
                 }
-            )
-        }
-
-        if (showDropboxPopup) {
-            if (state.isDropboxAuthenticated) {
-                ExpressiveConfirmationSheet(
-                    title = "Log out of Dropbox?",
-                    subtitle = state.dropboxAccountEmail ?: "Connected account",
-                    confirmLabel = stringResource(R.string.logout_action),
-                    cancelLabel = stringResource(R.string.cancel),
-                    onConfirm = {
-                        onAction(AppAction.SetDropboxAuthStatus(false, null))
-                        showDropboxPopup = false
-                        if (state.location.startsWith("dropbox")) {
-                            onAction(AppAction.SetLocation(android.os.Environment.getExternalStorageDirectory().absolutePath))
-                        }
-                    },
-                    onDismissRequest = {
-                        showDropboxPopup = false
-                    }
-                )
-            } else {
-                CloudLoginBottomSheet(
-                    providerName = "Dropbox",
-                    providerIcon = Icons.Outlined.Cloud,
-                    providerCategory = "videos",
-                    registerUrl = "https://dropbox.com/register",
-                    recoveryUrl = "https://www.dropbox.com/forgot",
-                    onLogin = { email, password ->
-                        onAction(AppAction.SetDropboxAuthStatus(true, email))
-                        showDropboxPopup = false
-                    },
-                    onDismissRequest = {
-                        showDropboxPopup = false
-                    }
-                )
-            }
-        }
-
-        if (showSmbConnections) {
-            SmbConnectionsDialog(
-                state = state.smbState,
-                onAction = onAction,
-                onDismiss = { showSmbConnections = false }
-            )
-        }
-
-        if (showFtpConnections) {
-            FtpConnectionsDialog(
-                state = state.ftpState,
-                onAction = onAction,
-                onDismiss = { showFtpConnections = false }
-            )
-        }
-
-        if (showSftpConnections) {
-            SftpConnectionsDialog(
-                state = state.sftpState,
-                onAction = onAction,
-                onDismiss = { showSftpConnections = false }
-            )
-        }
-
-        if (showWebDavConnections) {
-            WebDavConnectionsDialog(
-                state = state.webDavState,
-                onAction = onAction,
-                onDismiss = { showWebDavConnections = false }
-            )
-        }
-
-        if (showNextcloudConnections) {
-            NextcloudConnectionsDialog(
-                state = state.webDavState,
-                onAction = onAction,
-                onDismiss = { showNextcloudConnections = false }
             )
         }
 

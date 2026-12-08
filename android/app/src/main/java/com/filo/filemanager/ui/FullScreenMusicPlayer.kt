@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,6 +39,9 @@ import coil.compose.AsyncImage
 import com.filo.filemanager.AppAction
 import com.filo.filemanager.AppState
 import com.filo.filemanager.R
+import com.filo.filemanager.cast.FiloCastButton
+import com.filo.filemanager.cast.FiloCastManager
+import com.filo.filemanager.cast.FiloCastStatusBanner
 import com.filo.filemanager.haptics.LocalHaptics
 import com.filo.filemanager.ui.expressive.*
 import com.filo.filemanager.ui.theme.LocalAppFont
@@ -51,11 +55,20 @@ fun FullScreenMusicPlayer(
 ) {
     if (state.currentAudioFile == null) return
     val audioPosition by LocalAudioPosition.current.collectAsState()
+    val context = LocalContext.current
+    val castState by FiloCastManager.castState.collectAsState()
 
     val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
     val audioAccent = ExpressiveTokens.categorySemantic("audio")
     val (audioBg, audioFg) = orionTonal(audioAccent)
+
+    LaunchedEffect(castState.errorMessage) {
+        val msg = castState.errorMessage
+        if (!msg.isNullOrBlank()) {
+            onAction(AppAction.ShowToast(msg))
+        }
+    }
 
     BackHandler {
         onAction(AppAction.SetShowFullScreenPlayer(false))
@@ -140,8 +153,28 @@ fun FullScreenMusicPlayer(
                     modifier = Modifier.weight(1f)
                 )
 
-                Spacer(modifier = Modifier.size(42.dp))
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(colors.card, CircleShape)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    FiloCastButton(
+                        tint = colors.text,
+                        onUnavailableClick = { msg -> onAction(AppAction.ShowToast(msg)) },
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
             }
+
+            FiloCastStatusBanner(
+                castState = castState,
+                onStopCasting = { FiloCastManager.stopCasting(context) },
+                onDismissError = { FiloCastManager.clearError() },
+                darkOverlay = false,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
 
             Spacer(modifier = Modifier.weight(0.5f))
 

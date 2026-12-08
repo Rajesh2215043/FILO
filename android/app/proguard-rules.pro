@@ -166,9 +166,12 @@
 -dontwarn com.github.topjohnwu.libsu.**
 
 # ============================================================================
-# Media, Documents & Images (ExoPlayer, Coil, PDFBox, POI)
+# Media, Cast, Documents & Images (ExoPlayer, Media3 Cast, Coil, PDFBox, POI)
 # ============================================================================
 -dontwarn androidx.media3.**
+-dontwarn com.google.android.gms.cast.**
+-keep class androidx.media3.cast.** { *; }
+-keep class com.filo.filemanager.cast.** { *; }
 -dontwarn coil.**
 -dontwarn org.apache.poi.**
 -dontwarn com.tom_roush.pdfbox.**

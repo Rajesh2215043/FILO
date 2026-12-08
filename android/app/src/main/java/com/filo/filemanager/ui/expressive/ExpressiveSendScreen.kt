@@ -17,8 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -134,9 +134,9 @@ fun ExpressiveSendScreen(
             ExpressiveScreenHeader(
                 title = stringResource(R.string.send_and_receive),
                 subtitle = stringResource(R.string.settings_nearby_share),
-                leftIcon = Icons.Default.Menu,
-                onLeftClick = onMenuClick,
-                leftDescription = "Open menu",
+                leftIcon = Icons.AutoMirrored.Outlined.Send,
+                onLeftClick = null,
+                leftDescription = stringResource(R.string.send_and_receive),
                 rightAction = {
                     OrionSettingsAndTrashActions(
                         onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },

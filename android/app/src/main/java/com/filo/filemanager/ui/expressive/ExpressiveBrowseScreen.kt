@@ -130,16 +130,8 @@ fun ExpressiveBrowseScreen(
         getConnectedStorages(state)
     }
 
-    val hasCloudStorages = remember(connectedStorages) {
-        connectedStorages.any { it.id != "internal" && it.id != "sd" }
-    }
-
-    val pages = remember(connectedStorages, hasCloudStorages) {
-        val list = connectedStorages.map { BrowseStoragePage.Storage(it) }.toMutableList<BrowseStoragePage>()
-        if (!hasCloudStorages) {
-            list.add(BrowseStoragePage.ConnectPrompt)
-        }
-        list
+    val pages = remember(connectedStorages) {
+        connectedStorages.map { BrowseStoragePage.Storage(it) }
     }
 
     val currentStorageId = remember(state.location, state.sdCardPath) {
@@ -253,7 +245,7 @@ fun ExpressiveBrowseScreen(
                 onQueryChange = { onAction(AppAction.SetQuery(it)) },
                 placeholder = stringResource(R.string.search_files_hint),
                 leadingIcon = if (isAtRoot) Icons.Outlined.Folder else Icons.AutoMirrored.Filled.ArrowBack,
-                onLeadingClick = if (isAtRoot) onMenuClick else { { navigateUp() } },
+                onLeadingClick = if (isAtRoot) null else { { navigateUp() } },
                 onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
                 onMenuClick = onMenuClick,
                 trailingPillIcon = Icons.Default.AutoAwesome,
@@ -428,14 +420,25 @@ fun ExpressiveBrowseScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         } else if (state.files.isEmpty()) {
-                            OrionEmptyState(
-                                icon = if (currentStorageId == "drive") Icons.Outlined.Cloud else Icons.Outlined.FolderOpen,
-                                title = stringResource(R.string.this_folder_empty),
-                                body = if (currentStorageId == "drive") "Pick files from Google Drive to view them here." else "Nothing in this folder yet.",
-                                accent = ExpressiveTokens.OrionBlue,
-                                actionLabel = if (currentStorageId == "drive") stringResource(R.string.select_files_from_drive) else null,
-                                onAction = if (currentStorageId == "drive") onConnectGoogleDrive else null
-                            )
+                            if (state.query.isNotEmpty()) {
+                                OrionEmptyState(
+                                    icon = Icons.Outlined.SearchOff,
+                                    title = stringResource(R.string.no_files_found_query, state.query),
+                                    body = "Try a different filename or extension.",
+                                    accent = ExpressiveTokens.OrionBlue,
+                                    actionLabel = "Clear search",
+                                    onAction = { onAction(AppAction.SetQuery("")) }
+                                )
+                            } else {
+                                OrionEmptyState(
+                                    icon = if (currentStorageId == "drive") Icons.Outlined.Cloud else Icons.Outlined.FolderOpen,
+                                    title = stringResource(R.string.this_folder_empty),
+                                    body = if (currentStorageId == "drive") "Pick files from Google Drive to view them here." else "Nothing in this folder yet.",
+                                    accent = ExpressiveTokens.OrionBlue,
+                                    actionLabel = if (currentStorageId == "drive") stringResource(R.string.select_files_from_drive) else null,
+                                    onAction = if (currentStorageId == "drive") onConnectGoogleDrive else null
+                                )
+                            }
                         } else if (state.isListMode) {
                             val totalCount = state.files.size
                             LazyColumn(
@@ -502,40 +505,6 @@ fun ExpressiveBrowseScreen(
             onSelectStorage = { location ->
                 val stId = com.filo.filemanager.getStorageIdForLocation(location, state.sdCardPath)
                 onAction(AppAction.SwitchToStorage(stId, location))
-                showStorageSheet = false
-            },
-            onAddConnection = {
-                showStorageSheet = false
-                onOpenNewConnection()
-            },
-            onLogoutStorage = { storage ->
-                when {
-                    storage.id == "drive" -> onAction(AppAction.SetGoogleDriveAuthStatus(false, null))
-                    storage.id == "mega" -> onAction(AppAction.SetMegaAuthStatus(false, null, null))
-                    storage.id == "dropbox" -> onAction(AppAction.SetDropboxAuthStatus(false, null))
-                    storage.id.startsWith("smb_") -> {
-                        val smbId = storage.id.removePrefix("smb_")
-                        onAction(AppAction.SmbAction.DeleteConnection(smbId))
-                        onAction(AppAction.SmbAction.Disconnect(smbId))
-                    }
-                    storage.id.startsWith("ftp_") -> {
-                        val ftpId = storage.id.removePrefix("ftp_")
-                        onAction(AppAction.FtpAction.DeleteConnection(ftpId))
-                        onAction(AppAction.FtpAction.Disconnect(ftpId))
-                    }
-                    storage.id.startsWith("sftp_") -> {
-                        val sftpId = storage.id.removePrefix("sftp_")
-                        onAction(AppAction.SftpAction.DeleteConnection(sftpId))
-                        onAction(AppAction.SftpAction.Disconnect(sftpId))
-                    }
-                    storage.id.startsWith("webdav_") || storage.id.startsWith("nextcloud_") -> {
-                        val webdavId = storage.id.substringAfter("_")
-                        onAction(AppAction.WebDavAction.DeleteConnection(webdavId))
-                        onAction(AppAction.WebDavAction.Disconnect(webdavId))
-                    }
-                }
-                val internalRoot = Environment.getExternalStorageDirectory().absolutePath
-                onAction(AppAction.SwitchToStorage("internal", internalRoot))
                 showStorageSheet = false
             }
         )
@@ -1033,6 +1002,18 @@ internal fun BrowseListRow(
     totalCount: Int = 1
 ) {
     val colors = ExpressiveTheme.colors
+    val density = LocalListDensity.current
+    val showExtensions = LocalShowFileExtensions.current
+    val thumbSize = when (density) {
+        com.filo.filemanager.ListDensity.COMPACT -> 38.dp
+        com.filo.filemanager.ListDensity.DEFAULT -> 46.dp
+        com.filo.filemanager.ListDensity.COZY -> 54.dp
+    }
+    val vPad = when (density) {
+        com.filo.filemanager.ListDensity.COMPACT -> 7.dp
+        com.filo.filemanager.ListDensity.DEFAULT -> 11.dp
+        com.filo.filemanager.ListDensity.COZY -> 15.dp
+    }
     val rowShape = orionSegmentedShape(index, totalCount, selected = isSelected, outerRadius = 22.dp, innerRadius = 6.dp)
 
     Row(
@@ -1049,7 +1030,7 @@ internal fun BrowseListRow(
                 onClick = onClick,
                 onLongClick = onSelect
             )
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = vPad),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -1062,7 +1043,7 @@ internal fun BrowseListRow(
             ExpressiveFileThumbnail(
                 file = file,
                 isSelected = isSelected,
-                size = 46.dp,
+                size = thumbSize,
                 lobes = cookieLobesForName(file.name)
             )
         }
@@ -1071,7 +1052,7 @@ internal fun BrowseListRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = file.name,
+                text = displayFileName(file, showExtensions),
                 fontFamily = LocalAppFont.current,
                 fontSize = 14.5.sp,
                 lineHeight = 18.sp,
@@ -1117,6 +1098,7 @@ internal fun BrowseGridCard(
 ) {
     val colors = ExpressiveTheme.colors
     val roundness = LocalCornerRoundness.current
+    val showExtensions = LocalShowFileExtensions.current
     val baseRadius = when {
         columns >= 4 -> 16f
         columns == 3 -> 20f
@@ -1184,7 +1166,7 @@ internal fun BrowseGridCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = file.name,
+                    text = displayFileName(file, showExtensions),
                     fontFamily = LocalAppFont.current,
                     fontSize = titleFontSize,
                     lineHeight = if (columns >= 4) 14.sp else if (columns == 3) 16.sp else 18.sp,

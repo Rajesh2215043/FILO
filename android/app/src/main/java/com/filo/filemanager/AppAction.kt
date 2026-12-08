@@ -164,6 +164,13 @@ sealed class AppAction {
     data class SetCornerRoundness(val roundness: Float) : AppAction()
     data class SetGridColumns(val columns: Int) : AppAction()
     data class SetListMode(val isList: Boolean) : AppAction()
+    data class SetCardSurfaceStyle(val style: CardSurfaceStyle) : AppAction()
+    data class SetBackgroundStyle(val style: BackgroundStyle) : AppAction()
+    data class SetMotionSpeed(val speed: MotionSpeed) : AppAction()
+    data class SetListDensity(val density: ListDensity) : AppAction()
+    data class SetShowNavLabels(val show: Boolean) : AppAction()
+    data class SetShowFileExtensions(val show: Boolean) : AppAction()
+    object ResetLookAndFeel : AppAction()
 
     // Cleaner Screen
     data class SetCleanerCategory(val category: String?) : AppAction()

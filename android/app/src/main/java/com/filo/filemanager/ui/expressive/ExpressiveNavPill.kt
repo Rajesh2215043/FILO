@@ -179,6 +179,7 @@ private fun ExpressiveNavTabItem(
 ) {
     val colors = ExpressiveTheme.colors
     val reduced = LocalReducedMotion.current
+    val showLabels = LocalShowNavLabels.current
     val interactionSource = remember { MutableInteractionSource() }
 
     val tabBgColorState = animateColorAsState(
@@ -209,7 +210,7 @@ private fun ExpressiveNavTabItem(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = if (isActive) 14.dp else 12.dp),
+            .padding(horizontal = if (isActive && showLabels) 14.dp else 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -223,7 +224,7 @@ private fun ExpressiveNavTabItem(
                 modifier = Modifier.size(21.dp)
             )
             AnimatedVisibility(
-                visible = isActive,
+                visible = isActive && showLabels,
                 enter = if (reduced) fadeIn(snap()) else (
                     fadeIn(animationSpec = tween(180, easing = ExpressiveMotion.EmphasizedEasing)) +
                     expandHorizontally(animationSpec = tween(220, easing = ExpressiveMotion.EmphasizedEasing))

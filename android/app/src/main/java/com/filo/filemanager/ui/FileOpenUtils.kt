@@ -16,7 +16,13 @@ import java.util.Locale
 
 private val ARCHIVE_EXTENSIONS = setOf("zip", "rar", "tar", "gz", "bz2", "xz")
 private val EXTERNAL_OFFICE_EXTENSIONS = setOf("xlsx", "xls", "pptx", "ppt", "doc", "ods", "odp", "rtf")
-private val TEXT_VIEWABLE_EXTENSIONS = setOf("txt", "json", "md", "csv", "xml", "log", "kt", "java", "py", "html", "htm")
+val TEXT_VIEWABLE_EXTENSIONS = setOf(
+    "txt", "json", "md", "markdown", "csv", "tsv", "xml", "log",
+    "kt", "kts", "java", "py", "js", "jsx", "ts", "tsx", "css", "scss",
+    "html", "htm", "yaml", "yml", "ini", "conf", "cfg", "properties",
+    "toml", "sh", "bash", "zsh", "sql", "gradle", "env", "gitignore",
+    "bat", "ps1", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "swift", "pro"
+)
 private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v", "ts")
 
 fun isArchiveFileName(name: String): Boolean {
@@ -157,7 +163,7 @@ fun getMimeTypeForFile(fileName: String): String {
         "html", "htm" -> "text/html"
         "xml" -> "text/xml"
         "json" -> "application/json"
-        "txt", "log", "md", "kt", "java", "py", "js", "ts", "css", "sh", "properties", "conf", "ini" -> "text/plain"
+        "txt", "log", "md", "markdown", "kt", "kts", "java", "py", "js", "jsx", "ts", "tsx", "css", "scss", "sh", "bash", "zsh", "properties", "conf", "cfg", "ini", "yaml", "yml", "toml", "sql", "gradle", "env", "gitignore", "bat", "ps1", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "swift", "pro", "tsv" -> "text/plain"
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "webp" -> "image/webp"

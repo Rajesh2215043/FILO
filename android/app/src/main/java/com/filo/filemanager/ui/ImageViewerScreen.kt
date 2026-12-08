@@ -62,6 +62,9 @@ import coil.request.ImageRequest
 import com.filo.filemanager.AppAction
 import com.filo.filemanager.FileItem
 import com.filo.filemanager.R
+import com.filo.filemanager.cast.FiloCastButton
+import com.filo.filemanager.cast.FiloCastManager
+import com.filo.filemanager.cast.FiloCastStatusBanner
 import com.filo.filemanager.haptics.LocalHaptics
 import com.filo.filemanager.ui.expressive.ExpressiveConfirmationSheet
 import com.filo.filemanager.ui.expressive.ExpressiveTheme
@@ -94,6 +97,7 @@ fun ImageViewerScreen(
     val reduced = LocalReducedMotion.current
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val castState by FiloCastManager.castState.collectAsState()
 
     val safeInitial = initialIndex.coerceIn(0, (files.size - 1).coerceAtLeast(0))
     val pagerState = rememberPagerState(
@@ -126,6 +130,19 @@ fun ImageViewerScreen(
     }
 
     val currentFile = files.getOrNull(pagerState.currentPage)
+
+    LaunchedEffect(castState.isConnected, currentFile?.path) {
+        if (castState.isConnected && currentFile != null) {
+            FiloCastManager.castImage(context, currentFile)
+        }
+    }
+
+    LaunchedEffect(castState.errorMessage) {
+        val msg = castState.errorMessage
+        if (!msg.isNullOrBlank()) {
+            onAction(AppAction.ShowToast(msg))
+        }
+    }
 
     if (showDeleteConfirm && currentFile != null) {
         ExpressiveConfirmationSheet(
@@ -173,7 +190,7 @@ fun ImageViewerScreen(
             }
         }
 
-        // Top floating translucent header
+        // Top floating translucent header + Cast status
         AnimatedVisibility(
             visible = showControls && currentFile != null && dismissDragProgress < 0.08f,
             enter = if (reduced) fadeIn() else fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 2 },
@@ -181,20 +198,32 @@ fun ImageViewerScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
             if (currentFile != null) {
-                AestheticImageTopBar(
-                    file = currentFile,
-                    currentIndex = pagerState.currentPage,
-                    totalCount = files.size,
-                    onBack = onClose,
-                    onToggleFavorite = {
-                        haptics.tap()
-                        onAction(AppAction.TogglePin(currentFile.path))
-                    },
-                    onShowInfo = {
-                        haptics.tap()
-                        showInfoSheet = true
-                    }
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AestheticImageTopBar(
+                        file = currentFile,
+                        currentIndex = pagerState.currentPage,
+                        totalCount = files.size,
+                        onBack = onClose,
+                        onToggleFavorite = {
+                            haptics.tap()
+                            onAction(AppAction.TogglePin(currentFile.path))
+                        },
+                        onShowInfo = {
+                            haptics.tap()
+                            showInfoSheet = true
+                        },
+                        onCastUnavailable = { msg ->
+                            onAction(AppAction.ShowToast(msg))
+                        }
+                    )
+                    FiloCastStatusBanner(
+                        castState = castState,
+                        onStopCasting = { FiloCastManager.stopCasting(context) },
+                        onDismissError = { FiloCastManager.clearError() },
+                        darkOverlay = true,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 
@@ -456,7 +485,8 @@ private fun AestheticImageTopBar(
     totalCount: Int,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onShowInfo: () -> Unit
+    onShowInfo: () -> Unit,
+    onCastUnavailable: (String) -> Unit
 ) {
     val colors = ExpressiveTheme.colors
     val sizeFormatted = remember(file.path, file.sizeBytes) {
@@ -468,7 +498,7 @@ private fun AestheticImageTopBar(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.76f), Color.Transparent)
+                    listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
                 )
             )
             .statusBarsPadding()
@@ -494,7 +524,7 @@ private fun AestheticImageTopBar(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = 12.dp)
         ) {
             Text(
                 text = file.name,
@@ -515,6 +545,22 @@ private fun AestheticImageTopBar(
                 overflow = TextOverflow.Ellipsis
             )
         }
+
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            FiloCastButton(
+                tint = Color.White,
+                onUnavailableClick = onCastUnavailable,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
 
         val isFav = file.isPinned
         Box(

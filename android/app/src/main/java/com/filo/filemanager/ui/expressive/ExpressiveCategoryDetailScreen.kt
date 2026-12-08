@@ -406,7 +406,19 @@ private fun CategoryFileRow(
     onMenuClick: () -> Unit
 ) {
     val colors = ExpressiveTheme.colors
+    val density = LocalListDensity.current
+    val showExtensions = LocalShowFileExtensions.current
     val rowShape = orionSegmentedShape(index, totalCount, selected = isSelected, outerRadius = 22.dp, innerRadius = 6.dp)
+    val thumbSize = when (density) {
+        com.filo.filemanager.ListDensity.COMPACT -> 38.dp
+        com.filo.filemanager.ListDensity.DEFAULT -> 46.dp
+        com.filo.filemanager.ListDensity.COZY -> 54.dp
+    }
+    val vPad = when (density) {
+        com.filo.filemanager.ListDensity.COMPACT -> 7.dp
+        com.filo.filemanager.ListDensity.DEFAULT -> 11.dp
+        com.filo.filemanager.ListDensity.COZY -> 15.dp
+    }
 
     Row(
         modifier = Modifier
@@ -422,7 +434,7 @@ private fun CategoryFileRow(
                 onClick = onClick,
                 onLongClick = onSelect
             )
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = vPad),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -435,7 +447,7 @@ private fun CategoryFileRow(
             ExpressiveFileThumbnail(
                 file = file,
                 isSelected = isSelected,
-                size = 46.dp,
+                size = thumbSize,
                 lobes = cookieLobesForName(file.name)
             )
         }
@@ -444,7 +456,7 @@ private fun CategoryFileRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = file.name,
+                text = displayFileName(file, showExtensions),
                 fontFamily = LocalAppFont.current,
                 fontSize = 14.5.sp,
                 lineHeight = 18.sp,
@@ -657,8 +669,9 @@ private fun CategoryGridCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            val showExtensions = LocalShowFileExtensions.current
             Text(
-                text = file.name,
+                text = displayFileName(file, showExtensions),
                 fontFamily = LocalAppFont.current,
                 fontSize = if (columns >= 4) 11.5.sp else if (columns == 3) 13.sp else 14.sp,
                 lineHeight = if (columns >= 4) 14.sp else if (columns == 3) 16.sp else 18.sp,

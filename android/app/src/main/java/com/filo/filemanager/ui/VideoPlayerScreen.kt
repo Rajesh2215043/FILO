@@ -38,41 +38,50 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.cast.CastPlayer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
+import androidx.media3.ui.compose.ContentFrame
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import com.filo.filemanager.FileItem
 import com.filo.filemanager.R
+import com.filo.filemanager.cast.CastMediaHttpServer
+import com.filo.filemanager.cast.CastMediaKind
+import com.filo.filemanager.cast.FiloCastButton
+import com.filo.filemanager.cast.FiloCastManager
+import com.filo.filemanager.cast.FiloCastStatusBanner
 import com.filo.filemanager.haptics.LocalHaptics
 import com.filo.filemanager.ui.expressive.ExpressiveConfirmationSheet
 import com.filo.filemanager.ui.expressive.ExpressiveTheme
 import com.filo.filemanager.ui.expressive.ExpressiveTokens
 import com.filo.filemanager.ui.expressive.orionSpringClick
 import com.filo.filemanager.ui.theme.LocalAppFont
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-private enum class VideoResizeOption(val label: String, val mode: Int) {
-    FIT("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
-    FILL("Zoom", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
-    STRETCH("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL)
+private enum class VideoResizeOption(val label: String, val scale: ContentScale) {
+    FIT("Fit", ContentScale.Fit),
+    FILL("Zoom", ContentScale.Crop),
+    STRETCH("Stretch", ContentScale.FillBounds)
 }
 
 @OptIn(UnstableApi::class)
@@ -81,7 +90,8 @@ fun VideoPlayerScreen(
     files: List<FileItem>,
     initialIndex: Int,
     onClose: () -> Unit,
-    onDeleteClick: (FileItem) -> Unit
+    onDeleteClick: (FileItem) -> Unit,
+    onShowToast: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -152,7 +162,28 @@ fun VideoPlayerScreen(
         }
     }
 
-    DisposableEffect(exoPlayer) {
+    val castPlayer = remember(context, exoPlayer) {
+        FiloCastManager.buildCastPlayer(context, exoPlayer)
+    }
+    val activePlayer: Player = castPlayer ?: exoPlayer
+    val castState by FiloCastManager.castState.collectAsState()
+    var deviceInfo by remember(activePlayer) { mutableStateOf(activePlayer.deviceInfo) }
+    val isCastSessionAvailable = deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE || castState.isConnected
+
+    LaunchedEffect(context) {
+        withContext(Dispatchers.IO) {
+            CastMediaHttpServer.ensureStarted(context)
+        }
+    }
+
+    LaunchedEffect(castState.errorMessage) {
+        val msg = castState.errorMessage
+        if (!msg.isNullOrBlank()) {
+            onShowToast(msg)
+        }
+    }
+
+    DisposableEffect(activePlayer) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -161,11 +192,20 @@ fun VideoPlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
-                    durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                    durationMs = activePlayer.duration.coerceAtLeast(0L)
                     playerError = null
                 } else if (playbackState == Player.STATE_ENDED) {
                     isPlaying = false
                     showControls = true
+                }
+            }
+
+            override fun onDeviceInfoChanged(info: DeviceInfo) {
+                deviceInfo = info
+                if (info.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) {
+                    FiloCastManager.updateActiveMedia(CastMediaKind.VIDEO, currentFile.name)
+                } else {
+                    FiloCastManager.updateActiveMedia(CastMediaKind.NONE, null)
                 }
             }
 
@@ -175,18 +215,19 @@ fun VideoPlayerScreen(
                 showControls = true
             }
         }
-        exoPlayer.addListener(listener)
+        activePlayer.addListener(listener)
+
         onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
+            activePlayer.removeListener(listener)
+            activePlayer.release()
         }
     }
 
-    // Pause video if activity goes to background
-    DisposableEffect(lifecycleOwner, exoPlayer) {
+    // Pause local video if activity goes to background; keep playing if casting remotely
+    DisposableEffect(lifecycleOwner, activePlayer, isCastSessionAvailable) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) {
-                exoPlayer.pause()
+            if (event == Lifecycle.Event.ON_PAUSE && !isCastSessionAvailable) {
+                activePlayer.pause()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -195,47 +236,55 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Load current video into ExoPlayer
+    // Load current video into CastPlayer / ExoPlayer
     LaunchedEffect(currentFile.path) {
         playerError = null
         isBuffering = true
         durationMs = 0L
         positionMs = 0L
         bufferedMs = 0L
-        val uri = if (currentFile.path.startsWith("content://") || currentFile.path.startsWith("http")) {
-            Uri.parse(currentFile.path)
-        } else {
-            Uri.fromFile(File(currentFile.path))
+        val mediaItem = withContext(Dispatchers.IO) {
+            FiloCastManager.buildCastAwareMediaItem(
+                context = context,
+                path = currentFile.path,
+                title = currentFile.name,
+                isRemoteActive = isCastSessionAvailable
+            )
         }
-        exoPlayer.setMediaItem(MediaItem.fromUri(uri))
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        if (isCastSessionAvailable) {
+            FiloCastManager.updateActiveMedia(CastMediaKind.VIDEO, currentFile.name)
+        }
+        activePlayer.setMediaItem(mediaItem)
+        activePlayer.prepare()
+        activePlayer.playWhenReady = true
     }
 
-    LaunchedEffect(playbackSpeed) {
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
+    LaunchedEffect(playbackSpeed, isCastSessionAvailable) {
+        if (!isCastSessionAvailable) {
+            activePlayer.setPlaybackSpeed(playbackSpeed)
+        }
     }
 
     LaunchedEffect(isMuted) {
-        exoPlayer.volume = if (isMuted) 0f else 1f
+        activePlayer.volume = if (isMuted) 0f else 1f
     }
 
     // Smooth playback position polling while playing
-    LaunchedEffect(exoPlayer, isPlaying, isScrubbing) {
+    LaunchedEffect(activePlayer, isPlaying, isScrubbing) {
         while (true) {
             if (!isScrubbing) {
-                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-                val dur = exoPlayer.duration
+                positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+                bufferedMs = activePlayer.bufferedPosition.coerceAtLeast(0L)
+                val dur = activePlayer.duration
                 if (dur > 0L) durationMs = dur
             }
             delay(if (isPlaying) 250L else 500L)
         }
     }
 
-    // Auto-hide controls after 3.5 seconds while playing
-    LaunchedEffect(showControls, isPlaying, isScrubbing, showSpeedMenu, showMoreMenu, isControlsLocked) {
-        if (showControls && isPlaying && !isScrubbing && !showSpeedMenu && !showMoreMenu && !isControlsLocked) {
+    // Auto-hide controls after 3.5 seconds while playing locally
+    LaunchedEffect(showControls, isPlaying, isScrubbing, showSpeedMenu, showMoreMenu, isControlsLocked, isCastSessionAvailable) {
+        if (showControls && isPlaying && !isScrubbing && !showSpeedMenu && !showMoreMenu && !isControlsLocked && !isCastSessionAvailable) {
             delay(3500L)
             showControls = false
         }
@@ -271,7 +320,7 @@ fun VideoPlayerScreen(
             onConfirm = {
                 haptics.delete()
                 showDeleteConfirm = false
-                exoPlayer.pause()
+                activePlayer.pause()
                 onDeleteClick(currentFile)
             },
             onDismissRequest = {
@@ -282,35 +331,59 @@ fun VideoPlayerScreen(
     }
 
     val displayedPosition = if (isScrubbing) scrubPositionMs else positionMs
+    val isRemotePlayback = isCastSessionAvailable || deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // Video surface
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    resizeMode = resizeOption.mode
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
+        // Video surface keyed on deviceInfo so surface rebinds cleanly on Cast switch
+        key(deviceInfo, isRemotePlayback) {
+            if (isRemotePlayback) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0E0F14)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CastConnected,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Text(
+                            text = "Casting to ${castState.deviceName ?: "TV"}",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = currentFile.name,
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 13.sp,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-            },
-            update = { view ->
-                if (view.player !== exoPlayer) {
-                    view.player = exoPlayer
-                }
-                view.resizeMode = resizeOption.mode
-                view.keepScreenOn = isPlaying
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+            } else {
+                ContentFrame(
+                    player = activePlayer,
+                    surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+                    contentScale = resizeOption.scale,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
 
         // Gesture layer (tap to toggle controls, double tap left/center/right to seek or play/pause)
         Box(
@@ -331,8 +404,8 @@ fun VideoPlayerScreen(
                             val frac = tapOffset.x / width
                             when {
                                 frac < 0.35f -> {
-                                    val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                                    exoPlayer.seekTo(target)
+                                    val target = (activePlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                    activePlayer.seekTo(target)
                                     positionMs = target
                                     seekBadgeText = "-10s"
                                     seekBadgeTick++
@@ -340,15 +413,15 @@ fun VideoPlayerScreen(
                                 }
                                 frac > 0.65f -> {
                                     val maxDur = if (durationMs > 0L) durationMs else Long.MAX_VALUE
-                                    val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
-                                    exoPlayer.seekTo(target)
+                                    val target = (activePlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
+                                    activePlayer.seekTo(target)
                                     positionMs = target
                                     seekBadgeText = "+10s"
                                     seekBadgeTick++
                                     haptics.tap()
                                 }
                                 else -> {
-                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                    if (activePlayer.isPlaying) activePlayer.pause() else activePlayer.play()
                                     haptics.tap()
                                 }
                             }
@@ -563,6 +636,22 @@ fun VideoPlayerScreen(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
+                                .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            FiloCastButton(
+                                tint = Color.White,
+                                onUnavailableClick = onShowToast,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
                                 .orionSpringClick(CircleShape) {
                                     haptics.tap()
                                     isControlsLocked = true
@@ -621,7 +710,7 @@ fun VideoPlayerScreen(
                                     text = { Text("Open with external player", fontFamily = LocalAppFont.current, color = Color.White) },
                                     onClick = {
                                         showMoreMenu = false
-                                        exoPlayer.pause()
+                                        activePlayer.pause()
                                         openVideoExternally(context, currentFile)
                                     }
                                 )
@@ -636,6 +725,14 @@ fun VideoPlayerScreen(
                             }
                         }
                     }
+
+                    FiloCastStatusBanner(
+                        castState = castState,
+                        onStopCasting = { FiloCastManager.stopCasting(context) },
+                        onDismissError = { FiloCastManager.clearError() },
+                        darkOverlay = true,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                 }
 
                 // Center playback controls (Prev / -10s / Play-Pause / +10s / Next)
@@ -676,8 +773,8 @@ fun VideoPlayerScreen(
                             .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                             .clickable {
                                 haptics.tap()
-                                val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                                exoPlayer.seekTo(target)
+                                val target = (activePlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                activePlayer.seekTo(target)
                                 positionMs = target
                             },
                         contentAlignment = Alignment.Center
@@ -695,13 +792,13 @@ fun VideoPlayerScreen(
                             .size(68.dp)
                             .orionSpringClick(CircleShape, pressedScale = 0.92f) {
                                 haptics.tap()
-                                if (exoPlayer.playbackState == Player.STATE_ENDED) {
-                                    exoPlayer.seekTo(0L)
-                                    exoPlayer.play()
-                                } else if (exoPlayer.isPlaying) {
-                                    exoPlayer.pause()
+                                if (activePlayer.playbackState == Player.STATE_ENDED) {
+                                    activePlayer.seekTo(0L)
+                                    activePlayer.play()
+                                } else if (activePlayer.isPlaying) {
+                                    activePlayer.pause()
                                 } else {
-                                    exoPlayer.play()
+                                    activePlayer.play()
                                 }
                             }
                             .background(colors.accent, CircleShape),
@@ -732,8 +829,8 @@ fun VideoPlayerScreen(
                             .clickable {
                                 haptics.tap()
                                 val maxDur = if (durationMs > 0L) durationMs else Long.MAX_VALUE
-                                val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
-                                exoPlayer.seekTo(target)
+                                val target = (activePlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
+                                activePlayer.seekTo(target)
                                 positionMs = target
                             },
                         contentAlignment = Alignment.Center
@@ -811,7 +908,7 @@ fun VideoPlayerScreen(
                             scrubPositionMs = newVal.toLong()
                         },
                         onValueChangeFinished = {
-                            exoPlayer.seekTo(scrubPositionMs)
+                            activePlayer.seekTo(scrubPositionMs)
                             positionMs = scrubPositionMs
                             isScrubbing = false
                         },

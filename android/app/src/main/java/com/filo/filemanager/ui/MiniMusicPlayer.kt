@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +43,9 @@ import coil.compose.AsyncImage
 import com.filo.filemanager.AppAction
 import com.filo.filemanager.AppState
 import com.filo.filemanager.R
+import com.filo.filemanager.cast.FiloCastButton
+import com.filo.filemanager.cast.FiloCastManager
+import com.filo.filemanager.cast.FiloCastStatusBanner
 import com.filo.filemanager.haptics.LocalHaptics
 import com.filo.filemanager.ui.expressive.ExpressiveMotion
 import com.filo.filemanager.ui.expressive.ExpressiveSlider
@@ -68,6 +72,8 @@ fun MiniMusicPlayer(
 ) {
     if (state.currentAudioFile == null) return
     val audioPosition by LocalAudioPosition.current.collectAsState()
+    val context = LocalContext.current
+    val castState by FiloCastManager.castState.collectAsState()
 
     val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
@@ -199,7 +205,11 @@ fun MiniMusicPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    val artistText = state.audioArtist.ifEmpty { "Unknown Artist" }
+                    val artistText = if (castState.isConnected) {
+                        "Casting to ${castState.deviceName ?: "TV"}"
+                    } else {
+                        state.audioArtist.ifEmpty { "Unknown Artist" }
+                    }
                     val timeText = if (state.audioDuration > 0) {
                         " · ${formatTime(audioPosition)} / ${formatTime(state.audioDuration)}"
                     } else ""
@@ -207,7 +217,7 @@ fun MiniMusicPlayer(
                         text = "$artistText$timeText",
                         fontFamily = LocalAppFont.current,
                         fontSize = 11.5.sp,
-                        color = colors.muted,
+                        color = if (castState.isConnected) colors.accent else colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -438,6 +448,12 @@ fun MiniMusicPlayer(
 
                     Spacer(modifier = Modifier.weight(1f))
 
+                    FiloCastButton(
+                        tint = colors.text,
+                        onUnavailableClick = { msg -> onAction(AppAction.ShowToast(msg)) },
+                        modifier = Modifier.size(34.dp)
+                    )
+
                     Row(
                         modifier = Modifier
                             .orionSpringClick(CircleShape) {
@@ -464,6 +480,14 @@ fun MiniMusicPlayer(
                         )
                     }
                 }
+
+                FiloCastStatusBanner(
+                    castState = castState,
+                    onStopCasting = { FiloCastManager.stopCasting(context) },
+                    onDismissError = { FiloCastManager.clearError() },
+                    darkOverlay = false,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
             }

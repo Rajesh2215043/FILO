@@ -15,11 +15,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 
+import com.filo.filemanager.MotionSpeed
+
 /**
  * Computed once at app root ([SiftTheme]) so individual rows & chips never
  * perform Binder/IPC calls into Settings.Global during scroll/recomposition.
  */
 val LocalReducedMotion = staticCompositionLocalOf { false }
+val LocalMotionSpeed = staticCompositionLocalOf { MotionSpeed.EXPRESSIVE }
 
 fun computeReducedMotion(context: Context): Boolean {
     return try {

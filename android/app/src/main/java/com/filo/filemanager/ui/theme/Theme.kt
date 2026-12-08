@@ -20,16 +20,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
+import com.filo.filemanager.BackgroundStyle
+import com.filo.filemanager.CardSurfaceStyle
 import com.filo.filemanager.DarkSurfaceStyle
+import com.filo.filemanager.ListDensity
+import com.filo.filemanager.MotionSpeed
 import com.filo.filemanager.ui.expressive.AmoledExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.DarkExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.ExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.ExpressiveTokens
 import com.filo.filemanager.ui.expressive.LightExpressiveColorScheme
+import com.filo.filemanager.ui.expressive.LocalBackgroundStyle
 import com.filo.filemanager.ui.expressive.LocalCornerRoundness
 import com.filo.filemanager.ui.expressive.LocalExpressiveColors
 import com.filo.filemanager.ui.expressive.LocalIconShapeType
+import com.filo.filemanager.ui.expressive.LocalListDensity
+import com.filo.filemanager.ui.expressive.LocalMotionSpeed
 import com.filo.filemanager.ui.expressive.LocalReducedMotion
+import com.filo.filemanager.ui.expressive.LocalShowFileExtensions
+import com.filo.filemanager.ui.expressive.LocalShowNavLabels
 import com.filo.filemanager.ui.expressive.MonochromeAmoledExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.MonochromeLightExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.computeReducedMotion
@@ -362,6 +371,12 @@ fun SiftTheme(
     invertText: Boolean = false,
     cornerRoundness: Float = 0.5f,
     iconShape: com.filo.filemanager.IconShapeType = com.filo.filemanager.IconShapeType.COOKIE,
+    cardSurfaceStyle: CardSurfaceStyle = CardSurfaceStyle.OUTLINED,
+    backgroundStyle: BackgroundStyle = BackgroundStyle.FILO_RINGS,
+    motionSpeed: MotionSpeed = MotionSpeed.EXPRESSIVE,
+    listDensity: ListDensity = ListDensity.DEFAULT,
+    showNavLabels: Boolean = true,
+    showFileExtensions: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -680,15 +695,30 @@ fun SiftTheme(
         }
     }
 
+    val adjustedExpressiveColors = remember(expressiveColors, cardSurfaceStyle) {
+        val alpha = when (cardSurfaceStyle) {
+            CardSurfaceStyle.OUTLINED -> expressiveColors.lineAlpha
+            CardSurfaceStyle.ELEVATED -> (expressiveColors.lineAlpha * 2.1f).coerceAtLeast(0.16f).coerceAtMost(0.28f)
+            CardSurfaceStyle.MINIMAL -> 0f
+        }
+        expressiveColors.copy(lineAlpha = alpha)
+    }
+
     val currentAppFont = remember(fontStyle) { getFontFamilyForStyle(fontStyle) }
-    val reducedMotion = remember(context) { computeReducedMotion(context) }
+    val systemReducedMotion = remember(context) { computeReducedMotion(context) }
+    val reducedMotion = systemReducedMotion || motionSpeed == MotionSpeed.REDUCED
 
     CompositionLocalProvider(
-        LocalExpressiveColors provides expressiveColors,
+        LocalExpressiveColors provides adjustedExpressiveColors,
         LocalCornerRoundness provides cornerRoundness,
         LocalIconShapeType provides iconShape,
         LocalAppFont provides currentAppFont,
-        LocalReducedMotion provides reducedMotion
+        LocalReducedMotion provides reducedMotion,
+        LocalMotionSpeed provides motionSpeed,
+        LocalBackgroundStyle provides backgroundStyle,
+        LocalListDensity provides listDensity,
+        LocalShowNavLabels provides showNavLabels,
+        LocalShowFileExtensions provides showFileExtensions
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

@@ -152,6 +152,7 @@ fun Modifier.orionSpringClick(
     onClick: () -> Unit
 ): Modifier {
     val reduced = LocalReducedMotion.current
+    val speed = LocalMotionSpeed.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scaleState = if (reduced) {
@@ -159,7 +160,11 @@ fun Modifier.orionSpringClick(
     } else {
         animateFloatAsState(
             targetValue = if (pressed) pressedScale else 1f,
-            animationSpec = ExpressiveMotion.SpringSpec,
+            animationSpec = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) {
+                androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 750f)
+            } else {
+                ExpressiveMotion.SpringSpec
+            },
             label = "orion_press"
         )
     }
@@ -183,14 +188,21 @@ fun Modifier.orionSpringClick(
 @Composable
 fun Modifier.orionReveal(index: Int = 0): Modifier {
     if (index > 7 || LocalReducedMotion.current) return this
+    val speed = LocalMotionSpeed.current
     var done by rememberSaveable { mutableStateOf(false) }
     if (done) return this
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         if (index > 0) {
-            kotlinx.coroutines.delay((index * 28L).coerceAtMost(180L))
+            val stepMs = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) 12L else 28L
+            kotlinx.coroutines.delay((index * stepMs).coerceAtMost(180L))
         }
-        p.animateTo(1f, ExpressiveMotion.SpatialSlowSpringSpec)
+        val spec = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) {
+            androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 620f)
+        } else {
+            ExpressiveMotion.SpatialSlowSpringSpec
+        }
+        p.animateTo(1f, spec)
         done = true
     }
     return graphicsLayer {
@@ -212,7 +224,7 @@ fun OrionSearchHeader(
     onQueryChange: (String) -> Unit,
     placeholder: String,
     leadingIcon: ImageVector,
-    onLeadingClick: () -> Unit,
+    onLeadingClick: (() -> Unit)? = null,
     onSettingsClick: () -> Unit,
     onMenuClick: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -245,11 +257,14 @@ fun OrionSearchHeader(
                 .padding(start = 6.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Scalloped Cookie9Sided logo/drawer badge
+            // Scalloped Cookie9Sided logo badge (clickable only when a navigation action is supplied)
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .orionSpringClick(OrionShapes.Cookie9Shape, onClick = onLeadingClick)
+                    .then(
+                        if (onLeadingClick != null) Modifier.orionSpringClick(OrionShapes.Cookie9Shape, onClick = onLeadingClick)
+                        else Modifier.clip(OrionShapes.Cookie9Shape)
+                    )
                     .background(colors.accent, OrionShapes.Cookie9Shape),
                 contentAlignment = Alignment.Center
             ) {

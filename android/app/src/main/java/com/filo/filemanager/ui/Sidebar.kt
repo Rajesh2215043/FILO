@@ -88,13 +88,25 @@ fun Sidebar(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Text(
-                    stringResource(R.string.app_name_title),
-                    fontFamily = LocalAppFont.current,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.text
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.app_name_title),
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.text
+                    )
+                    Text(
+                        "v${com.filo.filemanager.BuildConfig.VERSION_NAME}",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent
+                    )
+                }
                 Text(
                     stringResource(R.string.app_subtitle),
                     fontFamily = LocalAppFont.current,
@@ -108,7 +120,6 @@ fun Sidebar(
             NavButton("Home", "home", Icons.Default.Home, currentLocation, cornerRoundness) { haptics.tap(); onLocationSelected(it) }
             NavButton("Browse", Environment.getExternalStorageDirectory().absolutePath, Icons.Default.Folder, currentLocation, cornerRoundness) { haptics.tap(); onLocationSelected(it) }
             NavButton("Send", "send", Icons.Default.SwapHoriz, currentLocation, cornerRoundness) { haptics.tap(); onLocationSelected(it) }
-            NavButton("Drive", "drive", Icons.Default.Cloud, currentLocation, cornerRoundness) { haptics.tap(); onLocationSelected(it) }
         }
 
         Spacer(modifier = Modifier.weight(1f))

@@ -129,7 +129,7 @@ class FileRepository(private val context: Context) {
                                 "mp4", "mkv", "avi", "mov", "webm" -> "video"
                                 "mp3", "wav", "ogg", "flac", "m4a" -> "audio"
                                 "zip", "rar", "7z", "tar", "gz" -> "archive"
-                                "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log" -> "doc"
+                                "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml" -> "doc"
                                 "apk" -> "apk"
                                 else -> "file"
                             }
@@ -223,7 +223,7 @@ class FileRepository(private val context: Context) {
                                 "mp4", "mkv", "avi", "mov", "webm" -> "video"
                                 "mp3", "wav", "ogg", "flac", "m4a" -> "audio"
                                 "zip", "rar", "7z", "tar", "gz" -> "archive"
-                                "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log" -> "doc"
+                                "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml" -> "doc"
                                 "apk" -> "apk"
                                 else -> "file"
                             }
@@ -865,7 +865,7 @@ class FileRepository(private val context: Context) {
             ext == "mp4" || ext == "mkv" || ext == "avi" || ext == "mov" || ext == "webm" -> "video"
             ext == "mp3" || ext == "wav" || ext == "ogg" || ext == "flac" || ext == "m4a" || ext == "aac" || ext == "opus" -> "audio"
             ext == "zip" || ext == "rar" || ext == "7z" || ext == "tar" || ext == "gz" -> "archive"
-            ext == "pdf" || ext == "doc" || ext == "docx" || ext == "txt" || ext == "json" || ext == "xls" || ext == "xlsx" || ext == "ppt" || ext == "pptx" || ext == "xml" || ext == "html" || ext == "htm" || ext == "md" || ext == "csv" || ext == "log" -> "doc"
+            ext == "pdf" || ext == "doc" || ext == "docx" || ext == "txt" || ext == "json" || ext == "xls" || ext == "xlsx" || ext == "ppt" || ext == "pptx" || ext == "xml" || ext == "html" || ext == "htm" || ext == "md" || ext == "csv" || ext == "log" || ext == "yaml" || ext == "yml" || ext == "rtf" || ext == "odt" || ext == "ods" || ext == "odp" || ext == "epub" || ext == "ini" || ext == "conf" || ext == "properties" || ext == "toml" -> "doc"
             ext == "apk" -> "apk"
             else -> "file"
         }
@@ -919,47 +919,143 @@ class FileRepository(private val context: Context) {
     }
 
     suspend fun searchLocalFiles(baseLocation: String, query: String, showHidden: Boolean = false): List<FileItem> = withContext(Dispatchers.IO) {
-        if (baseLocation == "mega" || baseLocation.startsWith("mega_id:") || baseLocation.startsWith("smb_") || baseLocation.startsWith("ftp_") || baseLocation.startsWith("sftp_") || baseLocation == "drive" || baseLocation.startsWith("drive_id:") || baseLocation == "recent" || baseLocation == "pinned") {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return@withContext emptyList()
+        if (baseLocation == "mega" || baseLocation.startsWith("mega_id:") || baseLocation.startsWith("smb_") || baseLocation.startsWith("ftp_") || baseLocation.startsWith("sftp_") || baseLocation.startsWith("webdav_") || baseLocation.startsWith("nextcloud_") || baseLocation == "dropbox" || baseLocation.startsWith("dropbox_id:") || baseLocation == "drive" || baseLocation.startsWith("drive_id:") || baseLocation == "recent" || baseLocation == "pinned") {
             return@withContext emptyList()
         }
 
         val pinned = getPinnedFiles()
         val locked = getLockedFiles()
-        val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
-        
-        val rootPath = if (baseLocation == "home") Environment.getExternalStorageDirectory().absolutePath else baseLocation
-        val rootDir = File(rootPath)
+        val dateFormat = getShortDateFormat()
+
         val extStorageRoot = Environment.getExternalStorageDirectory().absolutePath
-        
-        val stack = java.util.Stack<File>()
-        stack.push(rootDir)
-        
+        val sdRoot = com.filo.filemanager.data.StorageUtils.getSdCardPath(context)
+        val searchAllStorages = baseLocation == "home" || baseLocation.startsWith("category/")
+
+        val searchRoots = LinkedHashSet<File>()
+        when {
+            searchAllStorages -> {
+                searchRoots.add(File(extStorageRoot))
+                if (!sdRoot.isNullOrEmpty()) {
+                    val sdFile = File(sdRoot)
+                    if (sdFile.exists() && sdFile.isDirectory) searchRoots.add(sdFile)
+                }
+            }
+            baseLocation == "sd" || baseLocation == "sd/" || baseLocation == "sd:" -> {
+                if (!sdRoot.isNullOrEmpty()) {
+                    val sdFile = File(sdRoot)
+                    if (sdFile.exists() && sdFile.isDirectory) searchRoots.add(sdFile)
+                }
+            }
+            else -> {
+                val rootDir = File(baseLocation)
+                if (rootDir.exists() && rootDir.isDirectory) searchRoots.add(rootDir)
+            }
+        }
+        if (searchRoots.isEmpty()) return@withContext emptyList()
+
         val results = mutableListOf<FileItem>()
+        val seenPaths = HashSet<String>(256)
         var idCounter = 1
+        var processed = 0
+
+        val stack = ArrayDeque<File>()
+        for (root in searchRoots) {
+            stack.addLast(root)
+        }
 
         while (stack.isNotEmpty() && isActive) {
-            val dir = stack.pop()
-            val children = dir.listFiles() ?: continue
-            
+            val dir = stack.removeLast()
+            val children = try { dir.listFiles() } catch (_: Exception) { null } ?: continue
+
             for (child in children) {
                 if (!isActive) break
-                if (!showHidden && child.name.startsWith(".")) continue
-                
-                // Exclude Android folder at the root of internal storage
-                if (child.name == "Android" && child.parentFile?.absolutePath == extStorageRoot) {
-                    continue
-                }
-                
-                if (child.name.contains(query, ignoreCase = true)) {
+                processed++
+                if (processed % 256 == 0) yield()
+
+                val childName = child.name
+                if (!showHidden && childName.startsWith(".")) continue
+                if (childName == ".filo_trash" || childName == ".filo_vault") continue
+
+                val childPath = child.absolutePath
+                val isRestrictedAndroidSub = (childName == "data" || childName == "obb") &&
+                    child.parentFile?.name == "Android"
+                if (isRestrictedAndroidSub) continue
+
+                if (childName.contains(cleanQuery, ignoreCase = true) && seenPaths.add(childPath)) {
                     results.add(fileToItem(child, idCounter++, pinned, locked, dateFormat))
                 }
-                
-                if (child.isDirectory && (showHidden || !child.name.startsWith("."))) {
-                    stack.push(child)
+
+                if (child.isDirectory) {
+                    stack.addLast(child)
                 }
             }
         }
-        
+
+        // Merge MediaStore.Files results so documents (PDF/DOCX/etc.) indexed by MediaStore
+        // are always found even if a directory listing was skipped or restricted.
+        try {
+            val rootPrefixes = searchRoots.map { r ->
+                val p = r.absolutePath
+                if (p.endsWith("/")) p else "$p/"
+            }
+            val uri = android.provider.MediaStore.Files.getContentUri("external")
+            val projection = arrayOf(
+                android.provider.MediaStore.MediaColumns.DATA,
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                android.provider.MediaStore.MediaColumns.SIZE,
+                android.provider.MediaStore.MediaColumns.DATE_MODIFIED
+            )
+            val selection = "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+            val selectionArgs = arrayOf("%$cleanQuery%")
+            context.contentResolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
+                val dataCol = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA)
+                val nameCol = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.SIZE)
+                val modCol = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATE_MODIFIED)
+
+                while (cursor.moveToNext() && isActive) {
+                    val path = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    if (path.isNullOrEmpty()) continue
+                    if (path.contains("/Android/data/") || path.contains("/Android/obb/") ||
+                        path.contains("/.filo_trash") || path.contains("/.filo_vault")
+                    ) continue
+                    if (!showHidden && path.contains("/.")) continue
+                    val inScope = rootPrefixes.any { prefix -> path.startsWith(prefix) }
+                    if (!inScope) continue
+
+                    val name = (if (nameCol >= 0) cursor.getString(nameCol) else null) ?: path.substringAfterLast('/')
+                    if (!name.contains(cleanQuery, ignoreCase = true)) continue
+                    if (!showHidden && name.startsWith(".")) continue
+                    if (!seenPaths.add(path)) continue
+
+                    val file = File(path)
+                    if (file.exists()) {
+                        results.add(fileToItem(file, idCounter++, pinned, locked, dateFormat))
+                    } else {
+                        val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        val lastMod = if (modCol >= 0) cursor.getLong(modCol) * 1000L else 0L
+                        results.add(
+                            buildFileItemFast(
+                                id = idCounter++,
+                                fullPath = path,
+                                name = name,
+                                isFolder = false,
+                                sizeBytes = sizeBytes,
+                                lastModified = lastMod,
+                                pinned = pinned,
+                                locked = locked,
+                                dateFormat = dateFormat
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
         results
     }
 
@@ -1592,7 +1688,7 @@ class FileRepository(private val context: Context) {
         var archiveSize = 0L
         var largeFilesSize = 0L
         
-        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv")
+        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv", "xml", "html", "htm", "md", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml")
         val imgExts = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic")
         val vidExts = setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm")
         val audioExts = setOf("mp3", "wav", "flac", "ogg", "m4a", "aac")
@@ -2078,7 +2174,7 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
             else -> android.provider.MediaStore.Files.getContentUri("external")
         }
 
-        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv")
+        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv", "xml", "html", "htm", "md", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml")
         val appExts = setOf("apk", "xapk", "aab")
         val archiveExts = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
 

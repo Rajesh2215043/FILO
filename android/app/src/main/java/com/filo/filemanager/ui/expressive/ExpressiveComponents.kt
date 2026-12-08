@@ -56,6 +56,16 @@ fun SectionTitle(
 }
 
 val LocalCornerRoundness = compositionLocalOf { 0.5f }
+val LocalBackgroundStyle = compositionLocalOf { com.filo.filemanager.BackgroundStyle.FILO_RINGS }
+val LocalListDensity = compositionLocalOf { com.filo.filemanager.ListDensity.DEFAULT }
+val LocalShowNavLabels = compositionLocalOf { true }
+val LocalShowFileExtensions = compositionLocalOf { true }
+
+fun displayFileName(file: FileItem, showExtensions: Boolean): String {
+    if (showExtensions || file.type == "folder") return file.name
+    val dotIdx = file.name.lastIndexOf('.')
+    return if (dotIdx > 0) file.name.substring(0, dotIdx) else file.name
+}
 
 @Composable
 fun SectionContainer(
@@ -114,7 +124,7 @@ fun ExpressiveScreenHeader(
     onSubtitleClick: (() -> Unit)? = null,
     subtitleChevron: Boolean = false,
     leftIcon: ImageVector = Icons.Default.Menu,
-    onLeftClick: () -> Unit = {},
+    onLeftClick: (() -> Unit)? = null,
     leftDescription: String = "Open menu",
     rightIcon: ImageVector? = null,
     onRightClick: () -> Unit = {},
@@ -153,7 +163,10 @@ fun ExpressiveScreenHeader(
             Box(
                 modifier = Modifier
                     .size(42.dp)
-                    .orionSpringClick(CircleShape, onClick = onLeftClick)
+                    .then(
+                        if (onLeftClick != null) Modifier.orionSpringClick(CircleShape, onClick = onLeftClick)
+                        else Modifier.clip(CircleShape)
+                    )
                     .background(colors.card, CircleShape)
                     .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape),
                 contentAlignment = Alignment.Center

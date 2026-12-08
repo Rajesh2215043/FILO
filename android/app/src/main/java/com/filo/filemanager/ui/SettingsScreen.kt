@@ -46,21 +46,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
 import com.filo.filemanager.AppAction
 import com.filo.filemanager.AppState
+import com.filo.filemanager.BackgroundStyle
 import com.filo.filemanager.BuildConfig
+import com.filo.filemanager.CardSurfaceStyle
 import com.filo.filemanager.DarkSurfaceStyle
 import com.filo.filemanager.IconShapeType
+import com.filo.filemanager.ListDensity
+import com.filo.filemanager.MotionSpeed
 import com.filo.filemanager.R
 import com.filo.filemanager.ThemeMode
 import com.filo.filemanager.data.AppLanguages
@@ -79,7 +87,7 @@ private enum class SettingsPage(
 ) {
     APPEARANCE(
         title = "Look & feel",
-        subtitle = "Theme, icon shapes, font, corners & grid",
+        subtitle = "Theme, colors, typography, motion & layout",
         icon = Icons.Outlined.Palette,
         accent = ExpressiveTokens.OrionPurple,
         polygon = OrionShapes.Sunny
@@ -121,7 +129,7 @@ private enum class SettingsPage(
     ),
     ABOUT(
         title = "About FILO",
-        subtitle = "Developer, essentials & greetings",
+        subtitle = "v${BuildConfig.VERSION_NAME} · Developer Rajesh & essentials",
         icon = Icons.Outlined.Info,
         accent = ExpressiveTokens.OrionTeal,
         polygon = OrionShapes.Cookie12Sided
@@ -874,18 +882,36 @@ private fun AboutHeroBentoCard(
             }
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "About FILO",
-                    fontFamily = LocalAppFont.current,
-                    fontSize = 17.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "About FILO",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 17.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .background(fg.copy(alpha = 0.14f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = fg
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Developer: Rajesh · Essentials, links & greetings",
+                    text = "Developer: Rajesh · Profile, links & greetings",
                     fontFamily = LocalAppFont.current,
                     fontSize = 12.sp,
                     color = fg.copy(alpha = 0.8f),
@@ -1005,9 +1031,147 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
         ThemeMode.LIGHT -> false
     }
 
-    // Group 1: Theme mode & Surface options
+    // Live Look & Feel Preview Card
+    val previewRadius = (24f * (state.cornerRoundness * 2f).coerceIn(0.25f, 1.8f)).dp
+    val previewShape = RoundedCornerShape(previewRadius)
+    val activePreviewShape = IconShapes.forType(state.activeIconShape)
+    val previewBold = state.textDecorations.contains("Bold")
+    val previewItalic = state.textDecorations.contains("Italics")
+    val previewUnderline = state.textDecorations.contains("Underline")
+    val previewStrike = state.textDecorations.contains("Strikethrough")
+    val previewDecoration = when {
+        previewUnderline && previewStrike -> TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+        previewUnderline -> TextDecoration.Underline
+        previewStrike -> TextDecoration.LineThrough
+        else -> TextDecoration.None
+    }
+    val previewPadV = when (state.listDensity) {
+        ListDensity.COMPACT -> 7.dp
+        ListDensity.DEFAULT -> 10.dp
+        ListDensity.COZY -> 14.dp
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(previewShape)
+            .background(colors.container)
+            .then(
+                if (colors.lineAlpha > 0f) {
+                    Modifier.border(
+                        width = if (state.cardSurfaceStyle == CardSurfaceStyle.ELEVATED) 1.5.dp else 1.dp,
+                        color = colors.line.copy(alpha = colors.lineAlpha),
+                        shape = previewShape
+                    )
+                } else Modifier
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Live preview",
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.accent
+            )
+            Box(
+                modifier = Modifier
+                    .background(colors.accent.copy(alpha = 0.16f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "FILO v${BuildConfig.VERSION_NAME}",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent
+                )
+            }
+        }
+
+        // Mock Folder & File Row reflecting Icon Shape, Density, Text Scale, Font, Decorations, Extensions
+        listOf(
+            Triple("Design_Projects", "12 items · Folder", true),
+            Triple(if (state.showFileExtensions) "Launch_Notes.pdf" else "Launch_Notes", "2.4 MB · Today", false)
+        ).forEachIndexed { idx, (name, meta, isFolder) ->
+            val rowShape = orionSegmentedShape(idx, 2, outerRadius = (18f * (state.cornerRoundness * 2f).coerceIn(0.3f, 1.5f)).dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(rowShape)
+                    .background(colors.card)
+                    .then(
+                        if (colors.lineAlpha > 0f) {
+                            Modifier.border(0.75.dp, colors.line.copy(alpha = colors.lineAlpha * 0.7f), rowShape)
+                        } else Modifier
+                    )
+                    .padding(horizontal = 12.dp, vertical = previewPadV),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(
+                            when (state.listDensity) {
+                                ListDensity.COMPACT -> 34.dp
+                                ListDensity.DEFAULT -> 40.dp
+                                ListDensity.COZY -> 46.dp
+                            }
+                        )
+                        .clip(activePreviewShape)
+                        .background(if (isFolder) colors.accent else colors.accent.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isFolder) Icons.Outlined.Folder else Icons.Outlined.Description,
+                        contentDescription = null,
+                        tint = if (isFolder) colors.ink else colors.accent,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = name,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = (14.5f * state.mainTextScale).sp,
+                        fontWeight = if (previewBold) FontWeight.Bold else FontWeight.Medium,
+                        fontStyle = if (previewItalic) FontStyle.Italic else FontStyle.Normal,
+                        textDecoration = previewDecoration,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = meta,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = (11.5f * state.subTextScale).sp,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+
+    // Group 1: Theme mode, Surfaces & Backdrop
+    Text(
+        text = "Theme & Surfaces",
+        fontFamily = LocalAppFont.current,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.muted,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val seg0 = orionSegmentedShape(0, 4)
+        val seg0 = orionSegmentedShape(0, 6)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1043,7 +1207,7 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val seg1 = orionSegmentedShape(1, 4)
+        val seg1 = orionSegmentedShape(1, 6)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1077,7 +1241,7 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             )
         }
 
-        val seg2 = orionSegmentedShape(2, 4)
+        val seg2 = orionSegmentedShape(2, 6)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1108,7 +1272,7 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             )
         }
 
-        val seg3 = orionSegmentedShape(3, 4)
+        val seg3 = orionSegmentedShape(3, 6)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1169,11 +1333,82 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
                 }
             }
         }
+
+        val seg4 = orionSegmentedShape(4, 6)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(seg4)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Background canvas",
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.text
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BackgroundStyle.entries.forEach { bgStyle ->
+                    ExpressiveChip(
+                        label = bgStyle.label,
+                        selected = state.backgroundStyle == bgStyle,
+                        onClick = { onAction(AppAction.SetBackgroundStyle(bgStyle)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        val seg5 = orionSegmentedShape(5, 6)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(seg5)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Card border style",
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.text
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CardSurfaceStyle.entries.forEach { cardStyle ->
+                    ExpressiveChip(
+                        label = cardStyle.label,
+                        selected = state.cardSurfaceStyle == cardStyle,
+                        onClick = { onAction(AppAction.SetCardSurfaceStyle(cardStyle)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
     }
 
-    // Group 2: Accent, Icon Shape, Invert Text, Font
+    // Group 2: Color Palette & Contrast
+    Text(
+        text = "Color Palette & Contrast",
+        fontFamily = LocalAppFont.current,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.muted,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val g2s0 = orionSegmentedShape(0, 4)
+        val g2s0 = orionSegmentedShape(0, 3)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1183,17 +1418,19 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Accent color",
+                text = "Accent presets",
                 fontFamily = LocalAppFont.current,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (state.useDynamicSystemTheme) colors.muted.copy(alpha = 0.45f) else colors.text
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val presets = listOf(14f, 262f, 178f, 44f, 340f, 104f)
+                val presets = listOf(14f, 262f, 178f, 44f, 340f, 104f, 210f, 290f, 150f, 32f)
                 presets.forEach { hue ->
                     val color = hsl(hue, 65f, 66f)
                     val isActive = abs(state.themeHue - hue) < 1f && !state.useDynamicSystemTheme
@@ -1215,11 +1452,115 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val g2s1 = orionSegmentedShape(1, 4)
+        val g2s1 = orionSegmentedShape(1, 3)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(g2s1)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Custom accent hue",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (state.useDynamicSystemTheme) colors.muted.copy(alpha = 0.45f) else colors.text
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(hsl(state.themeHue, 68f, 62f))
+                    )
+                    Text(
+                        text = "${state.themeHue.toInt()}°",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.muted
+                    )
+                }
+            }
+            ExpressiveSlider(
+                value = state.themeHue.coerceIn(0f, 360f),
+                onValueChange = { onAction(AppAction.SetThemeHue(it)) },
+                valueRange = 0f..360f,
+                enabled = !state.useDynamicSystemTheme
+            )
+        }
+
+        val g2s2 = orionSegmentedShape(2, 3)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g2s2)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Surface brightness balance",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.text
+                    )
+                    Text(
+                        text = "Fine-tune background & card contrast",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        color = colors.muted
+                    )
+                }
+                Text(
+                    text = "%+.0f".format(state.themeLightnessOffset),
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent
+                )
+            }
+            ExpressiveSlider(
+                value = state.themeLightnessOffset.coerceIn(-10f, 10f),
+                onValueChange = { onAction(AppAction.SetThemeLightnessOffset(it)) },
+                valueRange = -10f..10f
+            )
+        }
+    }
+
+    // Group 3: Shapes & Typography
+    Text(
+        text = "Shapes & Typography",
+        fontFamily = LocalAppFont.current,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.muted,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val g3a = orionSegmentedShape(0, 6)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g3a)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1285,11 +1626,11 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val g2s2 = orionSegmentedShape(2, 4)
+        val g3b = orionSegmentedShape(1, 6)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g2s2)
+                .clip(g3b)
                 .background(colors.container)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1305,23 +1646,23 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             )
         }
 
-        val g2s3 = orionSegmentedShape(3, 4)
+        val g3c = orionSegmentedShape(2, 6)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g2s3)
+                .clip(g3c)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Font style", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+            Text("Font family", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("Outfit", "System", "Skyline Ledger", "Roboto", "Google Sans", "Poppins").forEach { style ->
+                listOf("Outfit", "System", "Skyline Ledger", "Roboto", "Google Sans", "Poppins", "Monospace").forEach { style ->
                     ExpressiveChip(
                         label = style,
                         selected = state.fontStyle == style,
@@ -1330,20 +1671,160 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
                 }
             }
         }
-    }
 
-    // Group 3: Layout Geometry
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val g3s0 = orionSegmentedShape(0, 4)
+        val g3d = orionSegmentedShape(3, 6)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g3s0)
+                .clip(g3d)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Text formatting", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Bold", "Italics", "Underline", "Strikethrough").forEach { dec ->
+                    ExpressiveChip(
+                        label = dec,
+                        selected = state.textDecorations.contains(dec),
+                        onClick = { onAction(AppAction.ToggleTextDecoration(dec)) }
+                    )
+                }
+            }
+        }
+
+        val g3e = orionSegmentedShape(4, 6)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g3e)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Title text scale", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Text("%.2fx".format(state.mainTextScale), fontFamily = LocalAppFont.current, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+            }
+            ExpressiveSlider(
+                value = state.mainTextScale.coerceIn(0.85f, 1.25f),
+                onValueChange = { onAction(AppAction.SetMainTextScale(it)) },
+                valueRange = 0.85f..1.25f
+            )
+        }
+
+        val g3f = orionSegmentedShape(5, 6)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g3f)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Subtitle text scale", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Text("%.2fx".format(state.subTextScale), fontFamily = LocalAppFont.current, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+            }
+            ExpressiveSlider(
+                value = state.subTextScale.coerceIn(0.85f, 1.25f),
+                onValueChange = { onAction(AppAction.SetSubTextScale(it)) },
+                valueRange = 0.85f..1.25f
+            )
+        }
+    }
+
+    // Group 4: Layout, Motion & Behavior
+    Text(
+        text = "Layout, Motion & Behavior",
+        fontFamily = LocalAppFont.current,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.muted,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val g4s0 = orionSegmentedShape(0, 8)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g4s0)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Motion speed", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MotionSpeed.entries.forEach { speed ->
+                    ExpressiveChip(
+                        label = speed.label,
+                        selected = state.motionSpeed == speed,
+                        onClick = { onAction(AppAction.SetMotionSpeed(speed)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        val g4s1 = orionSegmentedShape(1, 8)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g4s1)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("List spacing & density", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ListDensity.entries.forEach { density ->
+                    ExpressiveChip(
+                        label = density.label,
+                        selected = state.listDensity == density,
+                        onClick = { onAction(AppAction.SetListDensity(density)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        val g4s2 = orionSegmentedShape(2, 8)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g4s2)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Corner roundness", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Corner roundness", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Text("${(state.cornerRoundness * 100).toInt()}%", fontFamily = LocalAppFont.current, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.CropSquare, contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1357,11 +1838,11 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val g3s1 = orionSegmentedShape(1, 4)
+        val g4s3 = orionSegmentedShape(3, 8)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g3s1)
+                .clip(g4s3)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1388,11 +1869,11 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val g3s2 = orionSegmentedShape(2, 4)
+        val g4s4 = orionSegmentedShape(4, 8)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g3s2)
+                .clip(g4s4)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1420,11 +1901,51 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val g3s3 = orionSegmentedShape(3, 4)
+        val g4s5 = orionSegmentedShape(5, 8)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g3s3)
+                .clip(g4s5)
+                .background(colors.container)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Show navigation labels", fontFamily = LocalAppFont.current, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = colors.text)
+                Text("Display active tab text inside bottom dock", fontFamily = LocalAppFont.current, fontSize = 12.sp, color = colors.muted)
+            }
+            ExpressiveSwitch(
+                checked = state.showNavLabels,
+                onCheckedChange = { onAction(AppAction.SetShowNavLabels(it)) }
+            )
+        }
+
+        val g4s6 = orionSegmentedShape(6, 8)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g4s6)
+                .background(colors.container)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Show file extensions", fontFamily = LocalAppFont.current, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = colors.text)
+                Text("Include .pdf, .jpg, .zip suffixes in lists", fontFamily = LocalAppFont.current, fontSize = 12.sp, color = colors.muted)
+            }
+            ExpressiveSwitch(
+                checked = state.showFileExtensions,
+                onCheckedChange = { onAction(AppAction.SetShowFileExtensions(it)) }
+            )
+        }
+
+        val g4s7 = orionSegmentedShape(7, 8)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(g4s7)
                 .background(colors.container)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1439,6 +1960,56 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
                 onCheckedChange = { onAction(AppAction.SetShowHiddenFiles(it)) }
             )
         }
+    }
+
+    // Group 5: Reset Look & Feel
+    val (resetBg, resetFg) = orionTonal(ExpressiveTokens.OrionRose)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .orionSpringClick(RoundedCornerShape(22.dp)) {
+                onAction(AppAction.ResetLookAndFeel)
+                onAction(AppAction.ShowToast("Look & feel reset to defaults"))
+            }
+            .background(resetBg, RoundedCornerShape(22.dp))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .background(resetFg.copy(alpha = 0.14f), OrionShapes.Cookie9Shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.RestartAlt,
+                contentDescription = null,
+                tint = resetFg,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Reset look & feel",
+                fontFamily = LocalAppFont.current,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = resetFg
+            )
+            Text(
+                text = "Restore default FILO theme, typography & spacing",
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.sp,
+                color = resetFg.copy(alpha = 0.8f)
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            tint = resetFg.copy(alpha = 0.85f),
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -2282,7 +2853,123 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
         }
     }
 
-    // Warm Developer Greetings Card
+    // 1. Spotlight Developer Profile Card (Rajesh)
+    val (devBg, devFg) = orionTonal(ExpressiveTokens.OrionPurple)
+    val spotlightShape = RoundedCornerShape(28.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(spotlightShape)
+            .background(colors.container)
+            .border(1.5.dp, colors.accent.copy(alpha = 0.32f), spotlightShape)
+            .padding(18.dp)
+    ) {
+        OrionSpinner(
+            polygon = OrionShapes.Cookie9Sided,
+            color = colors.accent.copy(alpha = 0.06f),
+            size = 132.dp,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 28.dp, y = (-26).dp)
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(
+                modifier = Modifier
+                    .background(devBg, CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "CREATOR & DEVELOPER",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = devFg
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(
+                            Brush.linearGradient(listOf(colors.accent, ExpressiveTokens.OrionPurple)),
+                            OrionShapes.Cookie9Shape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "R",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.ink
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = developerName,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.text
+                    )
+                    Text(
+                        text = stringResource(R.string.lead_developer_title),
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.accent
+                    )
+                    Text(
+                        text = "Kotlin · Jetpack Compose · Material 3",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 11.5.sp,
+                        color = colors.muted
+                    )
+                }
+            }
+
+            Text(
+                text = "Building fast, clutter-free mobile tools with expressive design and strict respect for user privacy.",
+                fontFamily = LocalAppFont.current,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = colors.muted
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AboutActionRow(
+                    icon = Icons.Outlined.Code,
+                    accent = ExpressiveTokens.OrionBlue,
+                    title = "GitHub · Rajesh2215043",
+                    subtitle = githubUrl,
+                    index = 0,
+                    total = 2,
+                    onClick = { openUrl(githubUrl) },
+                    onCopy = { copyToClipboard("GitHub link", githubUrl) }
+                )
+                AboutActionRow(
+                    icon = Icons.Outlined.Email,
+                    accent = ExpressiveTokens.OrionRose,
+                    title = "Gmail",
+                    subtitle = emailAddress,
+                    index = 1,
+                    total = 2,
+                    onClick = { openEmail(emailAddress) },
+                    onCopy = { copyToClipboard("Email address", emailAddress) }
+                )
+            }
+        }
+    }
+
+    // 3. Warm Developer Greetings Banner
     val (greetBg, greetFg) = orionTonal(ExpressiveTokens.OrionAmber)
     Column(
         modifier = Modifier
@@ -2290,7 +2977,7 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
             .clip(RoundedCornerShape(24.dp))
             .background(greetBg)
             .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2298,7 +2985,7 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(38.dp)
                     .background(greetFg.copy(alpha = 0.14f), OrionShapes.Cookie9Shape),
                 contentAlignment = Alignment.Center
             ) {
@@ -2306,29 +2993,59 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
                     imageVector = Icons.Outlined.WavingHand,
                     contentDescription = null,
                     tint = greetFg,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            Text(
-                text = "Warm greetings from $developerName!",
-                fontFamily = LocalAppFont.current,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = greetFg
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Warm greetings from $developerName!",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = greetFg
+                )
+                Text(
+                    text = "Thank you for choosing FILO v${BuildConfig.VERSION_NAME}",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.sp,
+                    color = greetFg.copy(alpha = 0.78f)
+                )
+            }
         }
         Text(
-            text = "Hey there! Thank you for using FILO. This app is crafted with care to make managing, sharing, and protecting your files fast, private, and enjoyable every day. Wishing you smooth workflows and happy exploring!",
+            text = "Crafted with care to make managing, organising, and sharing your files effortless, private, and joyful every day. Wishing you smooth workflows and happy exploring!",
             fontFamily = LocalAppFont.current,
             fontSize = 13.sp,
             lineHeight = 19.sp,
             color = greetFg.copy(alpha = 0.88f)
         )
+        Row(
+            modifier = Modifier
+                .orionSpringClick(CircleShape) { openEmail(emailAddress) }
+                .background(greetFg.copy(alpha = 0.14f), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.MarkEmailRead,
+                contentDescription = null,
+                tint = greetFg,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "Send Feedback",
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = greetFg
+            )
+        }
     }
 
-    // Developer Section
+    // 4. Modern 2×2 Essentials Bento Grid
     Text(
-        text = stringResource(R.string.developer_label),
+        text = "App Essentials",
         fontFamily = LocalAppFont.current,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
@@ -2336,92 +3053,81 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        AboutActionRow(
-            icon = Icons.Outlined.Person,
-            accent = ExpressiveTokens.OrionPurple,
-            title = developerName,
-            subtitle = stringResource(R.string.lead_developer_title),
-            index = 0,
-            total = 3,
-            onClick = null,
-            onCopy = null
-        )
-        AboutActionRow(
-            icon = Icons.Outlined.Code,
-            accent = ExpressiveTokens.OrionBlue,
-            title = "GitHub",
-            subtitle = githubUrl,
-            index = 1,
-            total = 3,
-            onClick = { openUrl(githubUrl) },
-            onCopy = { copyToClipboard("GitHub link", githubUrl) }
-        )
-        AboutActionRow(
-            icon = Icons.Outlined.Email,
-            accent = ExpressiveTokens.OrionRose,
-            title = "Gmail",
-            subtitle = emailAddress,
-            index = 2,
-            total = 3,
-            onClick = { openEmail(emailAddress) },
-            onCopy = { copyToClipboard("Email address", emailAddress) }
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AboutEssentialTile(
+                icon = Icons.Outlined.NewReleases,
+                accent = ExpressiveTokens.OrionBlue,
+                label = "Version",
+                value = "v${BuildConfig.VERSION_NAME}",
+                detail = "Build ${BuildConfig.VERSION_CODE}",
+                modifier = Modifier.weight(1f)
+            )
+            AboutEssentialTile(
+                icon = Icons.Outlined.VerifiedUser,
+                accent = ExpressiveTokens.OrionGreen,
+                label = "Privacy",
+                value = "100% Offline",
+                detail = "Zero ads or tracking",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AboutEssentialTile(
+                icon = Icons.Outlined.Build,
+                accent = ExpressiveTokens.OrionPurple,
+                label = "Architecture",
+                value = "Kotlin + M3",
+                detail = "Jetpack Compose",
+                modifier = Modifier.weight(1f)
+            )
+            AboutEssentialTile(
+                icon = Icons.Outlined.Gavel,
+                accent = ExpressiveTokens.OrionAmber,
+                label = "License",
+                value = "MIT License",
+                detail = "Open Source",
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 
-    // Essentials Section
-    Text(
-        text = "Essentials",
-        fontFamily = LocalAppFont.current,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.muted,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-    )
-
-    val essentials = listOf(
-        Triple(Icons.Outlined.Apps, "FILO", stringResource(R.string.app_tagline)),
-        Triple(Icons.Outlined.NewReleases, "Version", "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"),
-        Triple(Icons.Outlined.VerifiedUser, "Privacy", "100% local-first · Zero ads or tracking"),
-        Triple(Icons.Outlined.Gavel, "License", "MIT License · Open Source"),
-        Triple(Icons.Outlined.Build, "Built with", "Kotlin · Jetpack Compose · Material 3"),
-        Triple(Icons.Outlined.PhoneAndroid, "Environment", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        essentials.forEachIndexed { idx, (icon, label, value) ->
-            val shape = orionSegmentedShape(idx, essentials.size)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(colors.container)
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(19.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = label,
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 12.sp,
-                        color = colors.muted
-                    )
-                    Text(
-                        text = value,
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.text
-                    )
-                }
-            }
+    // Device Environment Strip
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.container)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OrionTonalIcon(
+            icon = Icons.Outlined.PhoneAndroid,
+            accent = ExpressiveTokens.OrionSky,
+            size = 38.dp,
+            shape = OrionShapes.Cookie9Shape
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Environment",
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.sp,
+                color = colors.muted
+            )
+            Text(
+                text = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · FILO v${BuildConfig.VERSION_NAME}",
+                fontFamily = LocalAppFont.current,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.text
+            )
         }
     }
 
@@ -2440,14 +3146,76 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
             fontFamily = LocalAppFont.current,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            color = colors.text
+            color = colors.text,
+            textAlign = TextAlign.Center
         )
         Text(
             text = stringResource(R.string.copyright_notice, 2026),
             fontFamily = LocalAppFont.current,
             fontSize = 12.sp,
-            color = colors.muted
+            color = colors.muted,
+            textAlign = TextAlign.Center
         )
+    }
+}
+
+@Composable
+private fun AboutEssentialTile(
+    icon: ImageVector,
+    accent: Color,
+    label: String,
+    value: String,
+    detail: String,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = orionTonal(accent)
+    val shape = RoundedCornerShape(22.dp)
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(bg)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .background(fg.copy(alpha = 0.14f), OrionShapes.Cookie9Shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = label,
+                fontFamily = LocalAppFont.current,
+                fontSize = 11.5.sp,
+                color = fg.copy(alpha = 0.78f)
+            )
+            Text(
+                text = value,
+                fontFamily = LocalAppFont.current,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = detail,
+                fontFamily = LocalAppFont.current,
+                fontSize = 11.sp,
+                color = fg.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -2469,23 +3237,23 @@ private fun AboutActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(colors.container)
+            .background(colors.card)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OrionTonalIcon(
             icon = icon,
             accent = accent,
-            size = 40.dp,
+            size = 38.dp,
             shape = OrionShapes.Cookie9Shape
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 fontFamily = LocalAppFont.current,
-                fontSize = 14.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.text,
                 maxLines = 1,
@@ -2494,7 +3262,7 @@ private fun AboutActionRow(
             Text(
                 text = subtitle,
                 fontFamily = LocalAppFont.current,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 color = colors.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
