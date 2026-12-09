@@ -72,7 +72,8 @@ fun ExpressiveSelectionBar(
     onMoveToVault: (() -> Unit)? = null,
     onInstallApks: (() -> Unit)? = null,
     isSingleApk: Boolean = false,
-    onPaste: (() -> Unit)? = null
+    onPaste: (() -> Unit)? = null,
+    onExportImagesAsPdf: (() -> Unit)? = null
 ) {
     val colors = ExpressiveTheme.colors
     val haptics = com.filo.filemanager.haptics.LocalHaptics.current
@@ -273,6 +274,15 @@ fun ExpressiveSelectionBar(
                                     contentDescription = if (isSingleApk) "Install" else "Batch Install",
                                     isHighlight = true,
                                     onClick = onInstallApks
+                                )
+                            }
+
+                            if (onExportImagesAsPdf != null) {
+                                SelectionIconOnlyButton(
+                                    icon = Icons.Outlined.PictureAsPdf,
+                                    contentDescription = "Export as PDF",
+                                    isHighlight = true,
+                                    onClick = onExportImagesAsPdf
                                 )
                             }
                         }

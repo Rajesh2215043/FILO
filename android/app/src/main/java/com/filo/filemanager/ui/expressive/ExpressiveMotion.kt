@@ -42,75 +42,97 @@ fun computeReducedMotion(context: Context): Boolean {
 object ExpressiveMotion {
 
     val EmphasizedEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
     val SpringSpec: SpringSpec<Float> = spring(
-        dampingRatio = 0.78f,
-        stiffness = 420f
+        dampingRatio = 0.82f,
+        stiffness = 500f
     )
 
     val SpatialSlowSpringSpec: SpringSpec<Float> = spring(
-        dampingRatio = 0.85f,
-        stiffness = 300f
-    )
-
-    val DpSpringSpec: SpringSpec<Dp> = spring(
-        dampingRatio = 0.82f,
+        dampingRatio = 0.86f,
         stiffness = 420f
     )
 
+    val DpSpringSpec: SpringSpec<Dp> = spring(
+        dampingRatio = 0.84f,
+        stiffness = 480f
+    )
+
     val IntOffsetSpringSpec: SpringSpec<IntOffset> = spring(
-        dampingRatio = 0.86f,
-        stiffness = 380f
+        dampingRatio = 0.88f,
+        stiffness = 460f
     )
 
     val IntSizeSpringSpec: SpringSpec<IntSize> = spring(
-        dampingRatio = 0.84f,
-        stiffness = 400f
+        dampingRatio = 0.86f,
+        stiffness = 460f
     )
 
     val FastTween: TweenSpec<Float> = tween(
-        durationMillis = 200,
-        easing = EmphasizedEasing
-    )
-
-    val FastDpTween: TweenSpec<Dp> = tween(
-        durationMillis = 200,
-        easing = EmphasizedEasing
-    )
-
-    val IntOffsetFastTween: TweenSpec<IntOffset> = tween(
-        durationMillis = 210,
-        easing = EmphasizedEasing
-    )
-
-    val IntOffsetExitTween: TweenSpec<IntOffset> = tween(
         durationMillis = 180,
         easing = EmphasizedEasing
     )
 
-    val IntSizeFastTween: TweenSpec<IntSize> = tween(
+    val FastDpTween: TweenSpec<Dp> = tween(
+        durationMillis = 180,
+        easing = EmphasizedEasing
+    )
+
+    val IntOffsetFastTween: TweenSpec<IntOffset> = tween(
         durationMillis = 200,
+        easing = EmphasizedEasing
+    )
+
+    val IntOffsetExitTween: TweenSpec<IntOffset> = tween(
+        durationMillis = 170,
+        easing = EmphasizedEasing
+    )
+
+    val IntSizeFastTween: TweenSpec<IntSize> = tween(
+        durationMillis = 190,
         easing = EmphasizedEasing
     )
 
     val IntSizeExitTween: TweenSpec<IntSize> = tween(
-        durationMillis = 170,
+        durationMillis = 160,
         easing = EmphasizedEasing
     )
 
     val FadeTween: TweenSpec<Float> = tween(
-        durationMillis = 160,
+        durationMillis = 150,
         easing = LinearEasing
     )
 
     val ExitTween: TweenSpec<Float> = tween(
-        durationMillis = 170,
+        durationMillis = 150,
         easing = EmphasizedEasing
     )
 
     val ColorTween: TweenSpec<Color> = tween(
-        durationMillis = 200,
+        durationMillis = 180,
         easing = EmphasizedEasing
+    )
+
+    fun folderEnterSpec(snappy: Boolean): TweenSpec<IntOffset> = tween(
+        durationMillis = if (snappy) 160 else 220,
+        easing = EmphasizedDecelerate
+    )
+
+    fun folderExitSpec(snappy: Boolean): TweenSpec<IntOffset> = tween(
+        durationMillis = if (snappy) 140 else 200,
+        easing = EmphasizedEasing
+    )
+
+    fun folderFadeInSpec(snappy: Boolean): TweenSpec<Float> = tween(
+        durationMillis = if (snappy) 130 else 180,
+        easing = EmphasizedDecelerate
+    )
+
+    fun folderFadeOutSpec(snappy: Boolean): TweenSpec<Float> = tween(
+        durationMillis = if (snappy) 100 else 130,
+        easing = LinearEasing
     )
 
     @Composable

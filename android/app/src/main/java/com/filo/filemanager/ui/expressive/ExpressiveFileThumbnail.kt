@@ -91,9 +91,11 @@ fun ExpressiveFileThumbnail(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
     shape: Shape? = null,
-    lobes: Int = cookieLobesForName(file.name)
+    lobes: Int = cookieLobesForName(file.name),
+    iconShapeType: com.filo.filemanager.IconShapeType = LocalIconShapeType.current,
+    context: android.content.Context = LocalContext.current
 ) {
-    val activeShape = shape ?: rememberIconShape(lobes = lobes)
+    val activeShape = shape ?: rememberIconShape(type = iconShapeType, lobes = lobes)
     val colors = ExpressiveTheme.colors
     val ext = remember(file.name) { file.name.substringAfterLast('.', "").lowercase(Locale.getDefault()) }
     val pastel = remember(file.name, file.type) {
@@ -127,8 +129,7 @@ fun ExpressiveFileThumbnail(
             contentAlignment = Alignment.Center
         ) {
             if (!loadFailed) {
-                val context = LocalContext.current
-                val isVideo = file.type == "video" || ext in setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v")
+                val isVideo = remember(file.type, ext) { file.type == "video" || ext in thumbVideoExts }
                 val model = remember(file.path, file.thumbnailLink) {
                     when {
                         file.thumbnailLink != null -> file.thumbnailLink

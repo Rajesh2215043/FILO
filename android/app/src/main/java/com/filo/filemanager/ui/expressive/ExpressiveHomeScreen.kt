@@ -56,6 +56,8 @@ import com.filo.filemanager.FileItem
 import com.filo.filemanager.R
 import com.filo.filemanager.ui.formatSize
 import com.filo.filemanager.ui.theme.LocalAppFont
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -350,6 +352,7 @@ fun ExpressiveHomeHeader(
 // CONNECTED STORAGES
 // ═══════════════════════════════════════════════════════════════════════
 
+@Immutable
 data class ConnectedStorageItem(
     val id: String,
     val name: String,
@@ -362,7 +365,7 @@ data class ConnectedStorageItem(
     val gaugeColor: Color
 )
 
-fun getConnectedStorages(state: AppState): List<ConnectedStorageItem> {
+fun getConnectedStorages(state: AppState): ImmutableList<ConnectedStorageItem> {
     val items = mutableListOf<ConnectedStorageItem>()
     val rootPath = Environment.getExternalStorageDirectory().absolutePath
 
@@ -397,7 +400,7 @@ fun getConnectedStorages(state: AppState): List<ConnectedStorageItem> {
         )
     }
 
-    return items
+    return items.toImmutableList()
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -409,7 +412,7 @@ fun ExpressiveStorageCard(
     state: AppState,
     onOpenStorageSwitcher: () -> Unit,
     modifier: Modifier = Modifier,
-    storages: List<ConnectedStorageItem>? = null,
+    storages: ImmutableList<ConnectedStorageItem>? = null,
     onAction: (AppAction) -> Unit = {}
 ) {
     val colors = ExpressiveTheme.colors

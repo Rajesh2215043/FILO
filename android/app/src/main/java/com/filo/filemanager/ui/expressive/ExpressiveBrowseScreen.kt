@@ -4,6 +4,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,7 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -38,9 +50,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -53,7 +66,10 @@ import com.filo.filemanager.AppAction
 import com.filo.filemanager.AppState
 import com.filo.filemanager.FileItem
 import com.filo.filemanager.R
-import com.filo.filemanager.SortMode
+import com.filo.filemanager.SortDirection
+import com.filo.filemanager.SortField
+import com.filo.filemanager.SortPreference
+import com.filo.filemanager.SortScope
 import com.filo.filemanager.ui.getFolderAccent
 import com.filo.filemanager.ui.theme.LocalAppFont
 import java.io.File
@@ -62,6 +78,17 @@ sealed class BrowseStoragePage {
     data class Storage(val item: ConnectedStorageItem) : BrowseStoragePage()
     object ConnectPrompt : BrowseStoragePage()
 }
+
+private data class BrowseFolderSnapshot(
+    val location: String,
+    val files: kotlinx.collections.immutable.ImmutableList<FileItem>,
+    val showSkeleton: Boolean,
+    val errorMessage: String?,
+    val query: String,
+    val isListMode: Boolean,
+    val gridColumns: Int,
+    val hasShizuku: Boolean
+)
 
 /**
  * Orion-styled Browse Screen:
@@ -331,11 +358,11 @@ fun ExpressiveBrowseScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OrionChoicePill(
-                    selected = state.sortMode != SortMode.ALPHABETICAL,
-                    label = when (state.sortMode) {
-                        SortMode.ALPHABETICAL -> stringResource(R.string.sort_name)
-                        SortMode.DATE -> stringResource(R.string.sort_date_modified)
-                        SortMode.SIZE -> stringResource(R.string.sort_size_label)
+                    selected = !state.sortPreference.isDefault() || state.isFolderSortOverride,
+                    label = buildString {
+                        append(state.sortPreference.field.shortLabel)
+                        append(if (state.sortPreference.direction == SortDirection.ASCENDING) " ↑" else " ↓")
+                        if (state.isFolderSortOverride) append(" · Folder")
                     },
                     icon = Icons.AutoMirrored.Outlined.Sort,
                     onClick = { showSortSheet = true }
@@ -393,101 +420,238 @@ fun ExpressiveBrowseScreen(
                 }
                 is BrowseStoragePage.Storage -> {
                     val isActivePage = page.item.id == currentStorageId
-                    var showSkeleton by remember(page.item.id) { mutableStateOf(false) }
-                    LaunchedEffect(isActivePage, state.isLoading, state.location) {
-                        if (!isActivePage || state.isLoading) {
-                            kotlinx.coroutines.delay(110L)
-                            showSkeleton = true
-                        } else {
-                            showSkeleton = false
+                    val isReducedMotion = LocalReducedMotion.current
+                    val motionSpeed = LocalMotionSpeed.current
+                    val isSnappy = motionSpeed == com.filo.filemanager.MotionSpeed.SNAPPY
+                    val listDensity = LocalListDensity.current
+                    val showExtensions = LocalShowFileExtensions.current
+                    val iconShapeType = LocalIconShapeType.current
+                    val roundness = LocalCornerRoundness.current
+                    val context = LocalContext.current
+
+                    val folderScrollPositions = remember(page.item.id) { HashMap<String, Pair<Int, Int>>() }
+
+                    if (!isActivePage) {
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        var displayedSnapshot by remember(page.item.id) {
+                            mutableStateOf(
+                                BrowseFolderSnapshot(
+                                    location = state.location,
+                                    files = state.files,
+                                    showSkeleton = state.isLoading && state.files.isEmpty(),
+                                    errorMessage = state.errorMessage,
+                                    query = state.query,
+                                    isListMode = state.isListMode,
+                                    gridColumns = state.gridColumns,
+                                    hasShizuku = state.hasShizuku
+                                )
+                            )
                         }
-                    }
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (!isActivePage || state.isLoading) {
-                            if (showSkeleton) {
-                                OrionListSkeleton(rows = 7)
-                            }
-                        } else if (state.errorMessage != null && state.files.isEmpty()) {
-                            StorageErrorCard(
-                                message = state.errorMessage,
-                                onRetry = { onAction(AppAction.Reload) },
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
-                        } else if ((state.location.contains("Android/data") || state.location.contains("Android/obb")) && !state.hasShizuku) {
-                            ShizukuRestrictedAccessCard(
-                                location = state.location,
-                                onAction = onAction,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
-                        } else if (state.files.isEmpty()) {
-                            if (state.query.isNotEmpty()) {
-                                OrionEmptyState(
-                                    icon = Icons.Outlined.SearchOff,
-                                    title = stringResource(R.string.no_files_found_query, state.query),
-                                    body = "Try a different filename or extension.",
-                                    accent = ExpressiveTokens.OrionBlue,
-                                    actionLabel = "Clear search",
-                                    onAction = { onAction(AppAction.SetQuery("")) }
+
+                        LaunchedEffect(
+                            state.location,
+                            state.isLoading,
+                            state.files,
+                            state.errorMessage,
+                            state.query,
+                            state.isListMode,
+                            state.gridColumns,
+                            state.hasShizuku
+                        ) {
+                            val locationChanged = displayedSnapshot.location != state.location
+                            if (!state.isLoading) {
+                                displayedSnapshot = BrowseFolderSnapshot(
+                                    location = state.location,
+                                    files = state.files,
+                                    showSkeleton = false,
+                                    errorMessage = state.errorMessage,
+                                    query = state.query,
+                                    isListMode = state.isListMode,
+                                    gridColumns = state.gridColumns,
+                                    hasShizuku = state.hasShizuku
                                 )
                             } else {
-                                OrionEmptyState(
-                                    icon = if (currentStorageId == "drive") Icons.Outlined.Cloud else Icons.Outlined.FolderOpen,
-                                    title = stringResource(R.string.this_folder_empty),
-                                    body = if (currentStorageId == "drive") "Pick files from Google Drive to view them here." else "Nothing in this folder yet.",
-                                    accent = ExpressiveTokens.OrionBlue,
-                                    actionLabel = if (currentStorageId == "drive") stringResource(R.string.select_files_from_drive) else null,
-                                    onAction = if (currentStorageId == "drive") onConnectGoogleDrive else null
+                                // Keep the previous folder visible briefly so fast local folders (<180ms)
+                                // transition directly from old list -> new list without a blank or skeleton flash.
+                                kotlinx.coroutines.delay(180L)
+                                displayedSnapshot = BrowseFolderSnapshot(
+                                    location = state.location,
+                                    files = kotlinx.collections.immutable.persistentListOf(),
+                                    showSkeleton = true,
+                                    errorMessage = null,
+                                    query = state.query,
+                                    isListMode = state.isListMode,
+                                    gridColumns = state.gridColumns,
+                                    hasShizuku = state.hasShizuku
                                 )
                             }
-                        } else if (state.isListMode) {
-                            val totalCount = state.files.size
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                                contentPadding = PaddingValues(bottom = 130.dp)
-                            ) {
-                                itemsIndexed(
-                                    items = state.files,
-                                    key = { _, file -> file.path },
-                                    contentType = { _, file -> if (file.type == "folder") "browse_folder" else "browse_file" }
-                                ) { index, file ->
-                                    BrowseListRow(
-                                        file = file,
-                                        isSelected = state.selectedFiles.contains(file.id),
-                                        onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
-                                        onClick = { onFileClick(file) },
-                                        onMenuClick = { onFileMenuClick(file) },
-                                        index = index,
-                                        totalCount = totalCount
-                                    )
+                        }
+
+                        AnimatedContent(
+                            targetState = displayedSnapshot,
+                            contentKey = { it.location },
+                            transitionSpec = {
+                                if (isReducedMotion || initialState.location == targetState.location) {
+                                    fadeIn(animationSpec = if (isReducedMotion) snap() else tween(140))
+                                        .togetherWith(fadeOut(animationSpec = if (isReducedMotion) snap() else tween(100)))
+                                } else {
+                                    val initialLoc = initialState.location
+                                    val targetLoc = targetState.location
+                                    val isForward = when {
+                                        targetLoc.startsWith("$initialLoc/") -> true
+                                        initialLoc.startsWith("$targetLoc/") -> false
+                                        targetLoc.startsWith("drive_id:") && initialLoc == "drive" -> true
+                                        initialLoc.startsWith("drive_id:") && targetLoc == "drive" -> false
+                                        targetLoc.startsWith("mega_id:") && initialLoc == "mega" -> true
+                                        initialLoc.startsWith("mega_id:") && targetLoc == "mega" -> false
+                                        targetLoc.length != initialLoc.length -> targetLoc.length > initialLoc.length
+                                        else -> true
+                                    }
+                                    val enterOffsetSpec = ExpressiveMotion.folderEnterSpec(isSnappy)
+                                    val exitOffsetSpec = ExpressiveMotion.folderExitSpec(isSnappy)
+                                    val fadeInSpec = ExpressiveMotion.folderFadeInSpec(isSnappy)
+                                    val fadeOutSpec = ExpressiveMotion.folderFadeOutSpec(isSnappy)
+                                    if (isForward) {
+                                        (slideInHorizontally(animationSpec = enterOffsetSpec) { it / 5 } +
+                                            fadeIn(animationSpec = fadeInSpec)).togetherWith(
+                                            slideOutHorizontally(animationSpec = exitOffsetSpec) { -it / 7 } +
+                                                fadeOut(animationSpec = fadeOutSpec)
+                                        ).apply { targetContentZIndex = 1f }
+                                    } else {
+                                        (slideInHorizontally(animationSpec = enterOffsetSpec) { -it / 7 } +
+                                            fadeIn(animationSpec = fadeInSpec)).togetherWith(
+                                            slideOutHorizontally(animationSpec = exitOffsetSpec) { it / 5 } +
+                                                fadeOut(animationSpec = fadeOutSpec)
+                                        ).apply { targetContentZIndex = 0f }
+                                    }
                                 }
-                            }
-                        } else {
-                            val columns = state.gridColumns.coerceIn(2, 4)
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(columns),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(bottom = 130.dp)
-                            ) {
-                                items(
-                                    items = state.files,
-                                    key = { it.path },
-                                    contentType = { if (it.type == "folder") "browse_grid_folder" else "browse_grid_file" }
-                                ) { file ->
-                                    BrowseGridCard(
-                                        file = file,
-                                        isSelected = state.selectedFiles.contains(file.id),
-                                        onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
-                                        onClick = { onFileClick(file) },
-                                        onMenuClick = { onFileMenuClick(file) },
-                                        columns = columns
+                            },
+                            label = "browse_folder_transition",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clipToBounds()
+                        ) { snapshot ->
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                if (snapshot.showSkeleton) {
+                                    OrionListSkeleton(rows = 7)
+                                } else if (snapshot.errorMessage != null && snapshot.files.isEmpty()) {
+                                    StorageErrorCard(
+                                        message = snapshot.errorMessage,
+                                        onRetry = { onAction(AppAction.Reload) },
+                                        modifier = Modifier.padding(horizontal = 16.dp)
                                     )
+                                } else if ((snapshot.location.contains("Android/data") || snapshot.location.contains("Android/obb")) && !snapshot.hasShizuku) {
+                                    ShizukuRestrictedAccessCard(
+                                        location = snapshot.location,
+                                        onAction = onAction,
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    )
+                                } else if (snapshot.files.isEmpty()) {
+                                    if (snapshot.query.isNotEmpty()) {
+                                        OrionEmptyState(
+                                            icon = Icons.Outlined.SearchOff,
+                                            title = stringResource(R.string.no_files_found_query, snapshot.query),
+                                            body = "Try a different filename or extension.",
+                                            accent = ExpressiveTokens.OrionBlue,
+                                            actionLabel = "Clear search",
+                                            onAction = { onAction(AppAction.SetQuery("")) }
+                                        )
+                                    } else {
+                                        OrionEmptyState(
+                                            icon = if (currentStorageId == "drive") Icons.Outlined.Cloud else Icons.Outlined.FolderOpen,
+                                            title = stringResource(R.string.this_folder_empty),
+                                            body = if (currentStorageId == "drive") "Pick files from Google Drive to view them here." else "Nothing in this folder yet.",
+                                            accent = ExpressiveTokens.OrionBlue,
+                                            actionLabel = if (currentStorageId == "drive") stringResource(R.string.select_files_from_drive) else null,
+                                            onAction = if (currentStorageId == "drive") onConnectGoogleDrive else null
+                                        )
+                                    }
+                                } else if (snapshot.isListMode) {
+                                    val savedPos = folderScrollPositions[snapshot.location]
+                                    val folderListState = rememberLazyListState(
+                                        initialFirstVisibleItemIndex = savedPos?.first ?: 0,
+                                        initialFirstVisibleItemScrollOffset = savedPos?.second ?: 0
+                                    )
+                                    DisposableEffect(snapshot.location) {
+                                        onDispose {
+                                            folderScrollPositions[snapshot.location] =
+                                                folderListState.firstVisibleItemIndex to folderListState.firstVisibleItemScrollOffset
+                                        }
+                                    }
+                                    val totalCount = snapshot.files.size
+                                    val selectedFiles = state.selectedFiles
+                                    LazyColumn(
+                                        state = folderListState,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        contentPadding = PaddingValues(bottom = 130.dp)
+                                    ) {
+                                        itemsIndexed(
+                                            items = snapshot.files,
+                                            key = { _, file -> file.path },
+                                            contentType = { _, file -> if (file.type == "folder") "browse_folder" else "browse_file" }
+                                        ) { index, file ->
+                                            BrowseListRow(
+                                                file = file,
+                                                isSelected = selectedFiles.contains(file.id),
+                                                onSelect = remember(file.id, onAction) { { onAction(AppAction.ToggleSelection(file.id)) } },
+                                                onClick = remember(file, onFileClick) { { onFileClick(file) } },
+                                                onMenuClick = remember(file, onFileMenuClick) { { onFileMenuClick(file) } },
+                                                index = index,
+                                                totalCount = totalCount,
+                                                listDensity = listDensity,
+                                                showExtensions = showExtensions,
+                                                iconShapeType = iconShapeType,
+                                                context = context
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val savedPos = folderScrollPositions[snapshot.location]
+                                    val folderGridState = rememberLazyGridState(
+                                        initialFirstVisibleItemIndex = savedPos?.first ?: 0,
+                                        initialFirstVisibleItemScrollOffset = savedPos?.second ?: 0
+                                    )
+                                    DisposableEffect(snapshot.location) {
+                                        onDispose {
+                                            folderScrollPositions[snapshot.location] =
+                                                folderGridState.firstVisibleItemIndex to folderGridState.firstVisibleItemScrollOffset
+                                        }
+                                    }
+                                    val columns = snapshot.gridColumns.coerceIn(2, 4)
+                                    val selectedFiles = state.selectedFiles
+                                    LazyVerticalGrid(
+                                        state = folderGridState,
+                                        columns = GridCells.Fixed(columns),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        contentPadding = PaddingValues(bottom = 130.dp)
+                                    ) {
+                                        items(
+                                            items = snapshot.files,
+                                            key = { it.path },
+                                            contentType = { if (it.type == "folder") "browse_grid_folder" else "browse_grid_file" }
+                                        ) { file ->
+                                            BrowseGridCard(
+                                                file = file,
+                                                isSelected = selectedFiles.contains(file.id),
+                                                onSelect = remember(file.id, onAction) { { onAction(AppAction.ToggleSelection(file.id)) } },
+                                                onClick = remember(file, onFileClick) { { onFileClick(file) } },
+                                                onMenuClick = remember(file, onFileMenuClick) { { onFileMenuClick(file) } },
+                                                columns = columns,
+                                                roundness = roundness,
+                                                showExtensions = showExtensions,
+                                                iconShapeType = iconShapeType,
+                                                context = context
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -511,11 +675,20 @@ fun ExpressiveBrowseScreen(
     }
 
     if (showSortSheet) {
+        val folderLabel = state.currentFolderName?.takeIf { it.isNotBlank() }
+            ?: File(state.location).name.takeIf { it.isNotBlank() }
+            ?: state.location
         SortBottomSheet(
-            currentMode = state.sortMode,
+            currentPreference = state.sortPreference,
+            isFolderOverride = state.isFolderSortOverride,
+            folderLabel = folderLabel,
             onDismiss = { showSortSheet = false },
-            onSelectMode = {
-                onAction(AppAction.SetSortMode(it))
+            onApply = { field, direction, scope ->
+                onAction(AppAction.SetSortPreference(field, direction, scope))
+                showSortSheet = false
+            },
+            onResetOverride = {
+                onAction(AppAction.ClearFolderSortOverride)
                 showSortSheet = false
             }
         )
@@ -614,6 +787,9 @@ internal fun BrowseBreadcrumbs(
     }
 }
 
+private val BreadcrumbActiveShape = RoundedCornerShape(12.dp)
+private val BreadcrumbInactiveShape = RoundedCornerShape(16.dp)
+
 @Composable
 private fun BreadcrumbChip(
     label: String,
@@ -621,7 +797,7 @@ private fun BreadcrumbChip(
     onClick: () -> Unit
 ) {
     val colors = ExpressiveTheme.colors
-    val shape = RoundedCornerShape(if (active) 12.dp else 16.dp)
+    val shape = if (active) BreadcrumbActiveShape else BreadcrumbInactiveShape
     Box(
         modifier = Modifier
             .clip(shape)
@@ -999,17 +1175,20 @@ internal fun BrowseListRow(
     onClick: () -> Unit,
     onMenuClick: () -> Unit,
     index: Int = 0,
-    totalCount: Int = 1
+    totalCount: Int = 1,
+    listDensity: com.filo.filemanager.ListDensity = LocalListDensity.current,
+    showExtensions: Boolean = LocalShowFileExtensions.current,
+    iconShapeType: com.filo.filemanager.IconShapeType = LocalIconShapeType.current,
+    context: android.content.Context = LocalContext.current
 ) {
     val colors = ExpressiveTheme.colors
-    val density = LocalListDensity.current
-    val showExtensions = LocalShowFileExtensions.current
-    val thumbSize = when (density) {
+    val appFont = LocalAppFont.current
+    val thumbSize = when (listDensity) {
         com.filo.filemanager.ListDensity.COMPACT -> 38.dp
         com.filo.filemanager.ListDensity.DEFAULT -> 46.dp
         com.filo.filemanager.ListDensity.COZY -> 54.dp
     }
-    val vPad = when (density) {
+    val vPad = when (listDensity) {
         com.filo.filemanager.ListDensity.COMPACT -> 7.dp
         com.filo.filemanager.ListDensity.DEFAULT -> 11.dp
         com.filo.filemanager.ListDensity.COZY -> 15.dp
@@ -1019,7 +1198,7 @@ internal fun BrowseListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (file.isHidden) 0.55f else 1f)
+            .then(if (file.isHidden) Modifier.graphicsLayer { alpha = 0.55f } else Modifier)
             .clip(rowShape)
             .background(if (isSelected) colors.accent.copy(alpha = 0.22f) else colors.container)
             .then(
@@ -1044,7 +1223,9 @@ internal fun BrowseListRow(
                 file = file,
                 isSelected = isSelected,
                 size = thumbSize,
-                lobes = cookieLobesForName(file.name)
+                lobes = cookieLobesForName(file.name),
+                iconShapeType = iconShapeType,
+                context = context
             )
         }
 
@@ -1053,7 +1234,7 @@ internal fun BrowseListRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = displayFileName(file, showExtensions),
-                fontFamily = LocalAppFont.current,
+                fontFamily = appFont,
                 fontSize = 14.5.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
@@ -1064,13 +1245,13 @@ internal fun BrowseListRow(
             val meta = if (file.type == "folder") {
                 rememberFolderMeta(file)
             } else {
-                formatFileMeta(file)
+                remember(file.lastModified, file.sizeBytes, file.size) { formatFileMeta(file) }
             }
             if (meta.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = meta,
-                    fontFamily = LocalAppFont.current,
+                    fontFamily = appFont,
                     fontSize = 12.sp,
                     lineHeight = 15.sp,
                     color = colors.muted,
@@ -1094,17 +1275,22 @@ internal fun BrowseGridCard(
     onSelect: () -> Unit,
     onClick: () -> Unit,
     onMenuClick: () -> Unit,
-    columns: Int = 2
+    columns: Int = 2,
+    roundness: Float = LocalCornerRoundness.current,
+    showExtensions: Boolean = LocalShowFileExtensions.current,
+    iconShapeType: com.filo.filemanager.IconShapeType = LocalIconShapeType.current,
+    context: android.content.Context = LocalContext.current
 ) {
     val colors = ExpressiveTheme.colors
-    val roundness = LocalCornerRoundness.current
-    val showExtensions = LocalShowFileExtensions.current
+    val appFont = LocalAppFont.current
     val baseRadius = when {
         columns >= 4 -> 16f
         columns == 3 -> 20f
         else -> 24f
     }
-    val cardShape = RoundedCornerShape((baseRadius * (roundness * 2).coerceIn(0f, 2f)).dp)
+    val cardShape = remember(baseRadius, roundness) {
+        RoundedCornerShape((baseRadius * (roundness * 2).coerceIn(0f, 2f)).dp)
+    }
 
     val iconSize = when {
         columns >= 4 -> 36.dp
@@ -1125,7 +1311,7 @@ internal fun BrowseGridCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (file.isHidden) 0.55f else 1f)
+            .then(if (file.isHidden) Modifier.graphicsLayer { alpha = 0.55f } else Modifier)
             .clip(cardShape)
             .background(if (isSelected) colors.accent.copy(alpha = 0.22f) else colors.container)
             .border(
@@ -1161,13 +1347,15 @@ internal fun BrowseGridCard(
                 file = file,
                 isSelected = isSelected,
                 size = iconSize,
-                lobes = cookieLobesForName(file.name)
+                lobes = cookieLobesForName(file.name),
+                iconShapeType = iconShapeType,
+                context = context
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = displayFileName(file, showExtensions),
-                    fontFamily = LocalAppFont.current,
+                    fontFamily = appFont,
                     fontSize = titleFontSize,
                     lineHeight = if (columns >= 4) 14.sp else if (columns == 3) 16.sp else 18.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1179,11 +1367,11 @@ internal fun BrowseGridCard(
                 val metaText = if (file.type == "folder") {
                     rememberFolderMeta(file)
                 } else {
-                    formatFileMeta(file)
+                    remember(file.lastModified, file.sizeBytes, file.size) { formatFileMeta(file) }
                 }
                 Text(
                     text = metaText,
-                    fontFamily = LocalAppFont.current,
+                    fontFamily = appFont,
                     fontSize = if (columns >= 4) 10.sp else 11.5.sp,
                     lineHeight = if (columns >= 4) 13.sp else 14.sp,
                     color = colors.muted,
@@ -1215,16 +1403,27 @@ private fun fileTypeCategory(name: String): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SortBottomSheet(
-    currentMode: SortMode,
+    currentPreference: SortPreference,
+    isFolderOverride: Boolean,
+    folderLabel: String,
     onDismiss: () -> Unit,
-    onSelectMode: (SortMode) -> Unit
+    onApply: (SortField, SortDirection, SortScope) -> Unit,
+    onResetOverride: () -> Unit
 ) {
     val colors = ExpressiveTheme.colors
-    val options = listOf(
-        SortMode.ALPHABETICAL to stringResource(R.string.sort_name),
-        SortMode.DATE to stringResource(R.string.sort_date_modified),
-        SortMode.SIZE to stringResource(R.string.sort_size_label)
+    var selectedField by remember(currentPreference) { mutableStateOf(currentPreference.field) }
+    var selectedDirection by remember(currentPreference) { mutableStateOf(currentPreference.direction) }
+    var selectedScope by remember(isFolderOverride) {
+        mutableStateOf(if (isFolderOverride) SortScope.THIS_FOLDER else SortScope.GLOBAL)
+    }
+
+    val fieldOptions = listOf(
+        Triple(SortField.NAME, stringResource(R.string.sort_name), Icons.Outlined.SortByAlpha),
+        Triple(SortField.DATE_MODIFIED, stringResource(R.string.sort_date_modified), Icons.Outlined.Schedule),
+        Triple(SortField.SIZE, stringResource(R.string.sort_size_label), Icons.Outlined.DataUsage),
+        Triple(SortField.FILE_TYPE, "File Type", Icons.Outlined.Category)
     )
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         dragHandle = null,
@@ -1237,33 +1436,238 @@ internal fun SortBottomSheet(
             accent = ExpressiveTokens.OrionBlue
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                options.forEachIndexed { idx, (mode, label) ->
-                    val isSelected = mode == currentMode
-                    val shape = orionSegmentedShape(idx, options.size, selected = isSelected)
+                if (isFolderOverride) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shape)
-                            .background(if (isSelected) colors.accent else colors.card)
-                            .clickable { onSelectMode(mode) }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.accent.copy(alpha = 0.14f))
+                            .border(1.dp, colors.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = label,
-                            fontFamily = LocalAppFont.current,
-                            fontSize = 15.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSelected) colors.ink else colors.text,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f)
-                        )
-                        if (isSelected) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = colors.ink, modifier = Modifier.size(18.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FolderSpecial,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Custom sort active for \"$folderLabel\"",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(
+                            onClick = onResetOverride,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text(
+                                text = "Reset folder override",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accent
+                            )
                         }
                     }
+                }
+
+                // Sort field options
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    fieldOptions.forEachIndexed { idx, (field, label, icon) ->
+                        val isSelected = field == selectedField
+                        val shape = orionSegmentedShape(idx, fieldOptions.size, selected = isSelected)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(if (isSelected) colors.accent else colors.card)
+                                .clickable { selectedField = field }
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (isSelected) colors.ink else colors.muted,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = label,
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 15.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) colors.ink else colors.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = colors.ink, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Ascending / Descending direction toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val ascHint = when (selectedField) {
+                        SortField.NAME, SortField.FILE_TYPE -> "A → Z"
+                        SortField.DATE_MODIFIED -> "Oldest"
+                        SortField.SIZE -> "Smallest"
+                    }
+                    val descHint = when (selectedField) {
+                        SortField.NAME, SortField.FILE_TYPE -> "Z → A"
+                        SortField.DATE_MODIFIED -> "Newest"
+                        SortField.SIZE -> "Largest"
+                    }
+                    listOf(
+                        Triple(SortDirection.ASCENDING, "Ascending ($ascHint)", Icons.Outlined.ArrowUpward),
+                        Triple(SortDirection.DESCENDING, "Descending ($descHint)", Icons.Outlined.ArrowDownward)
+                    ).forEach { (dir, text, icon) ->
+                        val isSelected = selectedDirection == dir
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(if (isSelected) colors.accent else colors.card)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) colors.accent else colors.line.copy(alpha = colors.lineAlpha),
+                                    CircleShape
+                                )
+                                .clickable { selectedDirection = dir }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (isSelected) colors.ink else colors.text,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = text,
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) colors.ink else colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Preference Scope Selector
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "APPLY PREFERENCE TO",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = colors.muted,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    val scopes = listOf(
+                        Triple(
+                            SortScope.THIS_FOLDER,
+                            "Just for This Folder",
+                            "Saves sort only for \"$folderLabel\""
+                        ),
+                        Triple(
+                            SortScope.GLOBAL,
+                            "For Entire File Manager",
+                            "Default for all folders without custom sorting"
+                        )
+                    )
+                    scopes.forEachIndexed { idx, (scope, title, sub) ->
+                        val isSelected = selectedScope == scope
+                        val shape = orionSegmentedShape(idx, scopes.size, selected = isSelected)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(if (isSelected) colors.accent.copy(alpha = 0.16f) else colors.card)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) colors.accent else colors.line.copy(alpha = colors.lineAlpha * 0.6f),
+                                    shape
+                                )
+                                .clickable { selectedScope = scope }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = { selectedScope = scope },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = colors.accent,
+                                    unselectedColor = colors.muted
+                                ),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    fontFamily = LocalAppFont.current,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.text
+                                )
+                                Text(
+                                    text = sub,
+                                    fontFamily = LocalAppFont.current,
+                                    fontSize = 11.5.sp,
+                                    color = colors.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = { onApply(selectedField, selectedDirection, selectedScope) },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.ink
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = "Apply Sort",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

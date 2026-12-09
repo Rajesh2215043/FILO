@@ -9,6 +9,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -450,6 +452,8 @@ fun MainContent(
     var isExtracting by remember { mutableStateOf(false) }
     // Search is always visible in the new header design
     var infoDialogFile by remember { mutableStateOf<FileItem?>(null) }
+    var exportPdfTargetFile by remember { mutableStateOf<FileItem?>(null) }
+    var exportImagesTargetFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var fileToDelete by remember { mutableStateOf<FileItem?>(null) }
     var fileDetails by remember { mutableStateOf<FileDetails?>(null) }
     var backProgress by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -699,25 +703,34 @@ fun MainContent(
                 }
             } else {
 
-                    val onFileClickCommon: (com.filo.filemanager.FileItem) -> Unit = { file ->
-                        if (file.path.startsWith("/")) {
-                            onAction(com.filo.filemanager.AppAction.LogRecentAction(file.path, if (file.type == "folder") "Visited" else "Opened"))
+                    val currentState by androidx.compose.runtime.rememberUpdatedState(state)
+                    val onFileClickCommon: (com.filo.filemanager.FileItem) -> Unit = remember(onAction, focusManager, context) {
+                        { file ->
+                            val st = currentState
+                            if (file.path.startsWith("/") && file.type != "folder") {
+                                onAction(com.filo.filemanager.AppAction.LogRecentAction(file.path, "Opened"))
+                            }
+                            if (file.isLocked) {
+                                onAction(com.filo.filemanager.AppAction.RequestAuth(com.filo.filemanager.AuthReason.OPEN_FILE, file.path, fileId = file.id, folderName = file.name))
+                            } else if (st.isSelectionMode) {
+                                onAction(com.filo.filemanager.AppAction.ToggleSelection(file.id))
+                            } else if (file.type == "folder") {
+                                if (st.query.isNotEmpty()) { focusManager.clearFocus(); onAction(com.filo.filemanager.AppAction.SetQuery("")) }
+                                onAction(com.filo.filemanager.AppAction.SetLocation(file.path, file.name))
+                            } else if (file.name.lowercase().endsWith(".zip") || file.name.lowercase().endsWith(".rar") || file.name.lowercase().endsWith(".tar") || file.name.lowercase().endsWith(".gz") || file.name.lowercase().endsWith(".bz2") || file.name.lowercase().endsWith(".xz")) {
+                                showArchiveOptionsFor = file
+                            } else {
+                                handleFileOpen(file, context, st, focusManager, onAction)
+                            }
                         }
-                        if (file.isLocked) {
-                            onAction(com.filo.filemanager.AppAction.RequestAuth(com.filo.filemanager.AuthReason.OPEN_FILE, file.path, fileId = file.id, folderName = file.name))
-                        } else if (state.isSelectionMode) {
-                            onAction(com.filo.filemanager.AppAction.ToggleSelection(file.id))
-                        } else if (file.type == "folder") {
-                            if (state.query.isNotEmpty()) { focusManager.clearFocus(); onAction(com.filo.filemanager.AppAction.SetQuery("")) }
-                            onAction(com.filo.filemanager.AppAction.SetLocation(file.path, file.name))
-                        } else if (file.name.lowercase().endsWith(".zip") || file.name.lowercase().endsWith(".rar") || file.name.lowercase().endsWith(".tar") || file.name.lowercase().endsWith(".gz") || file.name.lowercase().endsWith(".bz2") || file.name.lowercase().endsWith(".xz")) {
-                            showArchiveOptionsFor = file
-                        } else {
-                            handleFileOpen(file, context, state, focusManager, onAction)
-                        }
+                    }
+                    val onFileMenuClickCommon: (com.filo.filemanager.FileItem) -> Unit = remember {
+                        { file -> infoDialogFile = file }
                     }
 
                     val isReducedMotion = com.filo.filemanager.ui.expressive.LocalReducedMotion.current
+                    val motionSpeed = com.filo.filemanager.ui.expressive.LocalMotionSpeed.current
+                    val isSnappy = motionSpeed == com.filo.filemanager.MotionSpeed.SNAPPY
                     fun getNavTabGroup(loc: String): String = when {
                         loc == "home" -> "home"
                         loc == "send" -> "send"
@@ -725,8 +738,8 @@ fun MainContent(
                         loc == "cleaner" || loc == "trash" || loc == "settings" || loc == "vault" -> "modal"
                         else -> "browse"
                     }
-                    val tabOrder = mapOf("home" to 0, "browse" to 1, "send" to 2)
-                    val modalOrder = mapOf("settings" to 0, "vault" to 1, "cleaner" to 2, "trash" to 3)
+                    val tabOrder = remember { mapOf("home" to 0, "browse" to 1, "send" to 2) }
+                    val modalOrder = remember { mapOf("settings" to 0, "vault" to 1, "cleaner" to 2, "trash" to 3) }
 
                     AnimatedContent(
                         targetState = screenKey,
@@ -778,73 +791,79 @@ fun MainContent(
                                     else -> false
                                 }
 
-                                val ease = com.filo.filemanager.ui.expressive.ExpressiveMotion.EmphasizedEasing
+                                val enterEase = com.filo.filemanager.ui.expressive.ExpressiveMotion.EmphasizedDecelerate
+                                val exitEase = com.filo.filemanager.ui.expressive.ExpressiveMotion.EmphasizedEasing
                                 if (isTabSwitch) {
-                                    // Smooth 200ms tab switch with subtle parallax
+                                    val enterMs = if (isSnappy) 140 else 185
+                                    val exitMs = if (isSnappy) 120 else 160
                                     if (isForward) {
                                         (slideInHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(200, easing = ease)
-                                        ) { fullWidth -> fullWidth / 8 } +
+                                            animationSpec = androidx.compose.animation.core.tween(enterMs, easing = enterEase)
+                                        ) { fullWidth -> fullWidth / 10 } +
                                          fadeIn(
-                                            animationSpec = androidx.compose.animation.core.tween(180, easing = ease)
+                                            animationSpec = androidx.compose.animation.core.tween(enterMs - 20, easing = enterEase)
                                         )).togetherWith(
                                             slideOutHorizontally(
-                                                animationSpec = androidx.compose.animation.core.tween(180, easing = ease)
-                                            ) { fullWidth -> -fullWidth / 8 } +
+                                                animationSpec = androidx.compose.animation.core.tween(exitMs, easing = exitEase)
+                                            ) { fullWidth -> -fullWidth / 10 } +
                                             fadeOut(
-                                                animationSpec = androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.LinearEasing)
+                                                animationSpec = androidx.compose.animation.core.tween(110, easing = androidx.compose.animation.core.LinearEasing)
                                             )
                                         ).apply {
                                             targetContentZIndex = 1f
                                         }
                                     } else {
                                         (slideInHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(200, easing = ease)
-                                        ) { fullWidth -> -fullWidth / 8 } +
+                                            animationSpec = androidx.compose.animation.core.tween(enterMs, easing = enterEase)
+                                        ) { fullWidth -> -fullWidth / 10 } +
                                          fadeIn(
-                                            animationSpec = androidx.compose.animation.core.tween(180, easing = ease)
+                                            animationSpec = androidx.compose.animation.core.tween(enterMs - 20, easing = enterEase)
                                         )).togetherWith(
                                             slideOutHorizontally(
-                                                animationSpec = androidx.compose.animation.core.tween(180, easing = ease)
-                                            ) { fullWidth -> fullWidth / 8 } +
+                                                animationSpec = androidx.compose.animation.core.tween(exitMs, easing = exitEase)
+                                            ) { fullWidth -> fullWidth / 10 } +
                                             fadeOut(
-                                                animationSpec = androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.LinearEasing)
+                                                animationSpec = androidx.compose.animation.core.tween(110, easing = androidx.compose.animation.core.LinearEasing)
                                             )
                                         ).apply {
                                             targetContentZIndex = 0f
                                         }
                                     }
-                                } else if (isForward) {
-                                    (slideInHorizontally(
-                                        animationSpec = androidx.compose.animation.core.tween(260, easing = ease)
-                                    ) { fullWidth -> fullWidth / 3 } +
-                                     fadeIn(
-                                        animationSpec = androidx.compose.animation.core.tween(210, easing = ease)
-                                    )).togetherWith(
-                                        slideOutHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(240, easing = ease)
-                                        ) { fullWidth -> -fullWidth / 4 } +
-                                        fadeOut(
-                                            animationSpec = androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.LinearEasing)
-                                        )
-                                    ).apply {
-                                        targetContentZIndex = 1f
-                                    }
                                 } else {
-                                    (slideInHorizontally(
-                                        animationSpec = androidx.compose.animation.core.tween(260, easing = ease)
-                                    ) { fullWidth -> -fullWidth / 4 } +
-                                     fadeIn(
-                                        animationSpec = androidx.compose.animation.core.tween(210, easing = ease)
-                                    )).togetherWith(
-                                        slideOutHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(240, easing = ease)
-                                        ) { fullWidth -> fullWidth / 3 } +
-                                        fadeOut(
-                                            animationSpec = androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.LinearEasing)
-                                        )
-                                    ).apply {
-                                        targetContentZIndex = 0f
+                                    val enterMs = if (isSnappy) 160 else 210
+                                    val exitMs = if (isSnappy) 140 else 180
+                                    if (isForward) {
+                                        (slideInHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(enterMs, easing = enterEase)
+                                        ) { fullWidth -> fullWidth / 5 } +
+                                         fadeIn(
+                                            animationSpec = androidx.compose.animation.core.tween(enterMs - 25, easing = enterEase)
+                                        )).togetherWith(
+                                            slideOutHorizontally(
+                                                animationSpec = androidx.compose.animation.core.tween(exitMs, easing = exitEase)
+                                            ) { fullWidth -> -fullWidth / 7 } +
+                                            fadeOut(
+                                                animationSpec = androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.LinearEasing)
+                                            )
+                                        ).apply {
+                                            targetContentZIndex = 1f
+                                        }
+                                    } else {
+                                        (slideInHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(enterMs, easing = enterEase)
+                                        ) { fullWidth -> -fullWidth / 7 } +
+                                         fadeIn(
+                                            animationSpec = androidx.compose.animation.core.tween(enterMs - 25, easing = enterEase)
+                                        )).togetherWith(
+                                            slideOutHorizontally(
+                                                animationSpec = androidx.compose.animation.core.tween(exitMs, easing = exitEase)
+                                            ) { fullWidth -> fullWidth / 5 } +
+                                            fadeOut(
+                                                animationSpec = androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.LinearEasing)
+                                            )
+                                        ).apply {
+                                            targetContentZIndex = 0f
+                                        }
                                     }
                                 }
                             }
@@ -914,7 +933,7 @@ fun MainContent(
                                 onTrashClick = { onAction(com.filo.filemanager.AppAction.SetTrashScreenVisible(true)) },
                                 onOrganiseClick = { onAction(com.filo.filemanager.AppAction.OrganiseDownloads) },
                                 onFileClick = onFileClickCommon,
-                                onFileMenuClick = { file -> infoDialogFile = file },
+                                onFileMenuClick = onFileMenuClickCommon,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else if (currentTargetLocation == "send") {
@@ -946,7 +965,7 @@ fun MainContent(
                                 },
                                 onTrashClick = { onAction(com.filo.filemanager.AppAction.SetTrashScreenVisible(true)) },
                                 onFileClick = onFileClickCommon,
-                                onFileMenuClick = { file -> infoDialogFile = file },
+                                onFileMenuClick = onFileMenuClickCommon,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else if (state.dualPaneMode != com.filo.filemanager.DualPaneMode.OFF) {
@@ -982,7 +1001,7 @@ fun MainContent(
                                 state = state,
                                 onAction = onAction,
                                 onFileClick = onFileClickCommon,
-                                onFileMenuClick = { file -> infoDialogFile = file },
+                                onFileMenuClick = onFileMenuClickCommon,
                                 onMenuClick = {},
                                 onTrashClick = { onAction(com.filo.filemanager.AppAction.SetTrashScreenVisible(true)) },
                                 onOrganiseClick = { onAction(com.filo.filemanager.AppAction.OrganiseDownloads) },
@@ -998,17 +1017,21 @@ fun MainContent(
             contentAlignment = Alignment.BottomCenter
         ) {
             val selectedFileItems = remember(state.selectedFiles, state.files, state.recentFiles, state.cleanerData) {
-                val allItems = (state.files + state.recentFiles + (state.cleanerData?.let { cd ->
-                    cd.documents.files + cd.images.files + cd.videos.files +
-                    cd.audio.files + cd.apps.files + cd.archives.files +
-                    cd.downloads.files + cd.large.files + cd.duplicates.files + cd.emptyFolders.files
-                } ?: emptyList())).distinctBy { it.id }
-                allItems.filter { it.id in state.selectedFiles }
+                if (state.selectedFiles.isEmpty()) emptyList()
+                else {
+                    val allItems = (state.files + state.recentFiles + (state.cleanerData?.let { cd ->
+                        cd.documents.files + cd.images.files + cd.videos.files +
+                        cd.audio.files + cd.apps.files + cd.archives.files +
+                        cd.downloads.files + cd.large.files + cd.duplicates.files + cd.emptyFolders.files
+                    } ?: emptyList())).distinctBy { it.id }
+                    allItems.filter { it.id in state.selectedFiles }
+                }
             }
             val isAllSelectedHidden = selectedFileItems.isNotEmpty() && selectedFileItems.all { it.name.startsWith(".") }
 
             val selectedFiles = androidx.compose.runtime.remember(state.files, state.selectedFiles) {
-                state.files.filter { it.id in state.selectedFiles }
+                if (state.selectedFiles.isEmpty()) emptyList()
+                else state.files.filter { it.id in state.selectedFiles }
             }
             val selectedApks = androidx.compose.runtime.remember(selectedFiles) {
                 selectedFiles.filter { it.name.endsWith(".apk", ignoreCase = true) || it.name.endsWith(".apks", ignoreCase = true) }
@@ -1674,7 +1697,13 @@ fun MainContent(
                             }
                         }
                     } else null,
-                    isSingleApk = selectedApks.size == 1
+                    isSingleApk = selectedApks.size == 1,
+                    onExportImagesAsPdf = if (selectedFileItems.isNotEmpty() && selectedFileItems.all { it.type == "image" && it.path.startsWith("/") }) {
+                        {
+                            haptics.tap()
+                            exportImagesTargetFiles = selectedFileItems
+                        }
+                    } else null
                 )
             }
         }
@@ -2047,7 +2076,36 @@ fun MainContent(
                     fileToDelete = targetFile
                     infoDialogFile = null
                     showDeleteConfirm = true
-                }
+                },
+                onExport = if (targetFile.path.startsWith("/") && (targetFile.name.endsWith(".pdf", true) || targetFile.type == "image")) {
+                    {
+                        haptics.tap()
+                        infoDialogFile = null
+                        if (targetFile.name.endsWith(".pdf", true)) {
+                            exportPdfTargetFile = targetFile
+                        } else {
+                            exportImagesTargetFiles = listOf(targetFile)
+                        }
+                    }
+                } else null
+            )
+        }
+
+        if (exportPdfTargetFile != null) {
+            PdfExportBottomSheet(
+                fileItem = exportPdfTargetFile!!,
+                externalRenderer = null,
+                currentPage = null,
+                onDismiss = { exportPdfTargetFile = null },
+                onFeedback = { msg -> onAction(AppAction.ShowToast(msg)) }
+            )
+        }
+
+        if (exportImagesTargetFiles.isNotEmpty()) {
+            ImageExportBottomSheet(
+                files = exportImagesTargetFiles,
+                onDismiss = { exportImagesTargetFiles = emptyList() },
+                onFeedback = { msg -> onAction(AppAction.ShowToast(msg)) }
             )
         }
 

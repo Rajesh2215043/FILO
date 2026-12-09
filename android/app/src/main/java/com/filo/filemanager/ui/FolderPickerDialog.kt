@@ -37,7 +37,8 @@ fun FolderPickerDialog(
     initialPath: String = Environment.getExternalStorageDirectory().path,
     onDismiss: () -> Unit,
     onFolderSelected: (String) -> Unit,
-    cornerRoundness: Float = 0.5f
+    cornerRoundness: Float = 0.5f,
+    confirmLabel: String? = null
 ) {
     val colors = ExpressiveTheme.colors
     val context = LocalContext.current
@@ -180,7 +181,7 @@ fun FolderPickerDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
             ) {
                 Text(
-                    text = stringResource(R.string.extract_action),
+                    text = confirmLabel ?: stringResource(R.string.extract_action),
                     fontFamily = LocalAppFont.current,
                     fontWeight = FontWeight.SemiBold
                 )

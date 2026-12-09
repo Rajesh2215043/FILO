@@ -477,8 +477,12 @@ fun ExpressiveCloudScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OrionChoicePill(
-                    selected = state.sortMode != com.filo.filemanager.SortMode.ALPHABETICAL,
-                    label = state.sortMode.name.lowercase().replaceFirstChar { it.uppercase() },
+                    selected = !state.sortPreference.isDefault() || state.isFolderSortOverride,
+                    label = buildString {
+                        append(state.sortPreference.field.shortLabel)
+                        append(if (state.sortPreference.direction == com.filo.filemanager.SortDirection.ASCENDING) " ↑" else " ↓")
+                        if (state.isFolderSortOverride) append(" · Folder")
+                    },
                     icon = Icons.AutoMirrored.Outlined.Sort,
                     onClick = { showSortSheet = true }
                 )
@@ -572,11 +576,23 @@ fun ExpressiveCloudScreen(
     }
 
     if (showSortSheet) {
+        val matchingConn = activeConnections.firstOrNull {
+            state.location == it.rootLocation || state.location.startsWith(it.rootLocation + "/")
+        }
+        val folderLabel = state.currentFolderName?.takeIf { it.isNotBlank() }
+            ?: matchingConn?.name
+            ?: "Cloud Storage"
         SortBottomSheet(
-            currentMode = state.sortMode,
+            currentPreference = state.sortPreference,
+            isFolderOverride = state.isFolderSortOverride,
+            folderLabel = folderLabel,
             onDismiss = { showSortSheet = false },
-            onSelectMode = {
-                onAction(AppAction.SetSortMode(it))
+            onApply = { field, direction, scope ->
+                onAction(AppAction.SetSortPreference(field, direction, scope))
+                showSortSheet = false
+            },
+            onResetOverride = {
+                onAction(AppAction.ClearFolderSortOverride)
                 showSortSheet = false
             }
         )

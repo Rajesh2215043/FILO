@@ -37,9 +37,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.toPath
 import com.filo.filemanager.ui.theme.LocalAppFont
 
 /**
@@ -89,7 +92,6 @@ fun OrionSpinner(
     modifier: Modifier = Modifier,
     periodMs: Int = 24_000
 ) {
-    val shape = remember(polygon) { OrionShapes.shapeOf(polygon) }
     val reduced = LocalReducedMotion.current
     val angleState: State<Float>? = if (reduced) {
         null
@@ -106,11 +108,26 @@ fun OrionSpinner(
         )
     }
 
-    Box(
+    Spacer(
         modifier = modifier
             .size(size)
             .graphicsLayer { rotationZ = angleState?.value ?: 0f }
-            .background(color, shape)
+            .drawWithCache {
+                val bounds = polygon.calculateBounds()
+                val bw = (bounds[2] - bounds[0]).coerceAtLeast(0.001f)
+                val bh = (bounds[3] - bounds[1]).coerceAtLeast(0.001f)
+                val androidPath = android.graphics.Path()
+                polygon.toPath(androidPath)
+                val matrix = android.graphics.Matrix().apply {
+                    postTranslate(-bounds[0], -bounds[1])
+                    postScale(this@drawWithCache.size.width / bw, this@drawWithCache.size.height / bh)
+                }
+                androidPath.transform(matrix)
+                val composePath = androidPath.asComposePath()
+                onDrawBehind {
+                    drawPath(composePath, color = color)
+                }
+            }
     )
 }
 
@@ -194,13 +211,13 @@ fun Modifier.orionReveal(index: Int = 0): Modifier {
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         if (index > 0) {
-            val stepMs = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) 12L else 28L
-            kotlinx.coroutines.delay((index * stepMs).coerceAtMost(180L))
+            val stepMs = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) 8L else 16L
+            kotlinx.coroutines.delay((index * stepMs).coerceAtMost(96L))
         }
         val spec = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) {
-            androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 620f)
+            androidx.compose.animation.core.spring<Float>(dampingRatio = 0.88f, stiffness = 780f)
         } else {
-            ExpressiveMotion.SpatialSlowSpringSpec
+            androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 560f)
         }
         p.animateTo(1f, spec)
         done = true
@@ -208,7 +225,7 @@ fun Modifier.orionReveal(index: Int = 0): Modifier {
     return graphicsLayer {
         val v = p.value.coerceIn(0f, 1f)
         alpha = v
-        translationY = (1f - v) * 14.dp.toPx()
+        translationY = (1f - v) * 10.dp.toPx()
     }
 }
 
@@ -601,6 +618,11 @@ fun OrionSectionHeader(
  * Segmented list item corner geometry matching Orion's `GroupItem` / `SegmentedListItem`:
  * 20dp outer corners (top of first, bottom of last), 4dp inner corners, morphing fully round when selected.
  */
+private val DefaultSegShapeBoth = RoundedCornerShape(22.dp)
+private val DefaultSegShapeTop = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+private val DefaultSegShapeBottom = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+private val DefaultSegShapeMiddle = RoundedCornerShape(6.dp)
+
 @Composable
 fun orionSegmentedShape(
     index: Int,
@@ -609,9 +631,32 @@ fun orionSegmentedShape(
     outerRadius: Dp = 22.dp,
     innerRadius: Dp = 6.dp
 ): Shape {
+    val isFirst = index == 0
+    val isLast = index >= count - 1
+    var animateCorners by remember { mutableStateOf(selected) }
+    if (selected && !animateCorners) {
+        animateCorners = true
+    }
+
+    if (!animateCorners && !selected) {
+        if (outerRadius == 22.dp && innerRadius == 6.dp) {
+            return when {
+                isFirst && isLast -> DefaultSegShapeBoth
+                isFirst -> DefaultSegShapeTop
+                isLast -> DefaultSegShapeBottom
+                else -> DefaultSegShapeMiddle
+            }
+        }
+        return remember(isFirst, isLast, outerRadius, innerRadius) {
+            val top = if (isFirst) outerRadius else innerRadius
+            val bottom = if (isLast) outerRadius else innerRadius
+            RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+        }
+    }
+
     val reduced = LocalReducedMotion.current
-    val targetTop = if (index == 0 || selected) outerRadius else innerRadius
-    val targetBottom = if (index >= count - 1 || selected) outerRadius else innerRadius
+    val targetTop = if (isFirst || selected) outerRadius else innerRadius
+    val targetBottom = if (isLast || selected) outerRadius else innerRadius
     val top by animateDpAsState(
         targetValue = targetTop,
         animationSpec = if (reduced) androidx.compose.animation.core.snap() else ExpressiveMotion.DpSpringSpec,
@@ -842,11 +887,12 @@ fun OrionEmptyState(
 @Composable
 fun OrionSkeleton(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp)
+    shape: Shape = RoundedCornerShape(16.dp),
+    alphaProvider: (() -> Float)? = null
 ) {
     val colors = ExpressiveTheme.colors
     val reduced = LocalReducedMotion.current
-    val alphaState: State<Float>? = if (reduced) {
+    val ownedAlpha: State<Float>? = if (alphaProvider != null || reduced) {
         null
     } else {
         val transition = rememberInfiniteTransition(label = "orion_skeleton")
@@ -863,7 +909,7 @@ fun OrionSkeleton(
     Box(
         modifier = modifier
             .graphicsLayer {
-                alpha = alphaState?.value ?: 0.7f
+                alpha = alphaProvider?.invoke() ?: ownedAlpha?.value ?: 0.7f
             }
             .clip(shape)
             .background(colors.card)
@@ -875,6 +921,25 @@ fun OrionListSkeleton(
     rows: Int = 6,
     modifier: Modifier = Modifier
 ) {
+    val colors = ExpressiveTheme.colors
+    val reduced = LocalReducedMotion.current
+    val sharedAlpha: State<Float>? = if (reduced) {
+        null
+    } else {
+        val transition = rememberInfiniteTransition(label = "orion_list_skeleton")
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "list_skeleton_alpha"
+        )
+    }
+    val alphaProvider: () -> Float = remember(sharedAlpha) {
+        { sharedAlpha?.value ?: 0.7f }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -882,20 +947,25 @@ fun OrionListSkeleton(
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         repeat(rows) { i ->
-            val shape = orionSegmentedShape(i, rows, outerRadius = 22.dp, innerRadius = 6.dp)
+            val shape = when {
+                rows <= 1 -> DefaultSegShapeBoth
+                i == 0 -> DefaultSegShapeTop
+                i >= rows - 1 -> DefaultSegShapeBottom
+                else -> DefaultSegShapeMiddle
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(ExpressiveTheme.colors.container)
+                    .background(colors.container)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OrionSkeleton(Modifier.size(44.dp), shape = OrionShapes.Cookie9Shape)
+                OrionSkeleton(Modifier.size(44.dp), shape = OrionShapes.Cookie9Shape, alphaProvider = alphaProvider)
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OrionSkeleton(Modifier.fillMaxWidth(0.55f).height(14.dp), shape = CircleShape)
-                    OrionSkeleton(Modifier.fillMaxWidth(0.35f).height(11.dp), shape = CircleShape)
+                    OrionSkeleton(Modifier.fillMaxWidth(0.55f).height(14.dp), shape = CircleShape, alphaProvider = alphaProvider)
+                    OrionSkeleton(Modifier.fillMaxWidth(0.35f).height(11.dp), shape = CircleShape, alphaProvider = alphaProvider)
                 }
             }
         }

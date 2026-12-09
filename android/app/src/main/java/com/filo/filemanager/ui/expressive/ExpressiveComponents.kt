@@ -55,11 +55,11 @@ fun SectionTitle(
     )
 }
 
-val LocalCornerRoundness = compositionLocalOf { 0.5f }
-val LocalBackgroundStyle = compositionLocalOf { com.filo.filemanager.BackgroundStyle.FILO_RINGS }
-val LocalListDensity = compositionLocalOf { com.filo.filemanager.ListDensity.DEFAULT }
-val LocalShowNavLabels = compositionLocalOf { true }
-val LocalShowFileExtensions = compositionLocalOf { true }
+val LocalCornerRoundness = staticCompositionLocalOf { 0.5f }
+val LocalBackgroundStyle = staticCompositionLocalOf { com.filo.filemanager.BackgroundStyle.FILO_RINGS }
+val LocalListDensity = staticCompositionLocalOf { com.filo.filemanager.ListDensity.DEFAULT }
+val LocalShowNavLabels = staticCompositionLocalOf { true }
+val LocalShowFileExtensions = staticCompositionLocalOf { true }
 
 fun displayFileName(file: FileItem, showExtensions: Boolean): String {
     if (showExtensions || file.type == "folder") return file.name
@@ -594,7 +594,7 @@ fun formatFileSize(bytes: Long): String {
 }
 
 private val folderMetaCache = android.util.LruCache<String, String>(2048)
-private val folderMetaPermits = kotlinx.coroutines.sync.Semaphore(6)
+private val folderMetaPermits = kotlinx.coroutines.sync.Semaphore(3)
 
 private fun quickFolderMeta(file: FileItem): String {
     if (file.size.contains("file") || file.size.contains("item")) return file.size
@@ -608,21 +608,28 @@ private fun quickFolderMeta(file: FileItem): String {
 
 @Composable
 fun rememberFolderMeta(file: FileItem): String {
-    val key = "${file.path}|${file.lastModified}|${file.sizeBytes}|${file.folderItemCount}|${file.size}"
+    val key = remember(file.path, file.lastModified, file.sizeBytes, file.folderItemCount, file.size) {
+        "${file.path}|${file.lastModified}|${file.sizeBytes}|${file.folderItemCount}|${file.size}"
+    }
     val cached = folderMetaCache.get(key)
+    if (cached != null) return cached
+    if (file.folderItemCount != null || file.size.contains("file") || file.size.contains("item")) {
+        return remember(key) {
+            formatFolderMeta(file).also { folderMetaCache.put(key, it) }
+        }
+    }
     val state = produceState(
-        initialValue = cached ?: quickFolderMeta(file),
+        initialValue = quickFolderMeta(file),
         key
     ) {
-        if (cached == null) {
-            val computed = folderMetaPermits.withPermit {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    formatFolderMeta(file)
-                }
+        kotlinx.coroutines.delay(50L)
+        val computed = folderMetaPermits.withPermit {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                formatFolderMeta(file)
             }
-            folderMetaCache.put(key, computed)
-            value = computed
         }
+        folderMetaCache.put(key, computed)
+        value = computed
     }
     return state.value
 }
@@ -670,10 +677,16 @@ private val cachedDateFormatter = object : ThreadLocal<java.text.SimpleDateForma
         return java.text.SimpleDateFormat("MMM d, yyyy · hh:mm a", java.util.Locale.getDefault())
     }
 }
+private val formattedMinuteDateCache = android.util.LruCache<Long, String>(1024)
 
 fun formatFileDateTime(file: FileItem): String {
-    if (file.lastModified > 0) {
-        return cachedDateFormatter.get()?.format(java.util.Date(file.lastModified)) ?: file.changed
+    val ts = file.lastModified
+    if (ts > 0) {
+        val minuteBucket = ts / 60_000L
+        formattedMinuteDateCache.get(minuteBucket)?.let { return it }
+        val formatted = cachedDateFormatter.get()?.format(java.util.Date(ts)) ?: return file.changed
+        formattedMinuteDateCache.put(minuteBucket, formatted)
+        return formatted
     }
     return file.changed
 }

@@ -36,7 +36,11 @@ class CookieShape(
     val lobes: Int = 8,
     val amplitude: Float = 0.07f
 ) : Shape {
-    private val outlineCache = LruCache<Long, Outline>(16)
+    private data class CacheKey(val lobes: Int, val ampBits: Int, val wBits: Int, val hBits: Int)
+
+    companion object {
+        private val sharedOutlineCache = LruCache<CacheKey, Outline>(64)
+    }
 
     override fun createOutline(
         size: Size,
@@ -46,15 +50,15 @@ class CookieShape(
         if (size.width <= 0f || size.height <= 0f) {
             return Outline.Rectangle(androidx.compose.ui.geometry.Rect.Zero)
         }
-        val key = (size.width.toRawBits().toLong() shl 32) or (size.height.toRawBits().toLong() and 0xFFFFFFFFL)
-        outlineCache.get(key)?.let { return it }
+        val key = CacheKey(lobes, amplitude.toRawBits(), size.width.toRawBits(), size.height.toRawBits())
+        sharedOutlineCache.get(key)?.let { return it }
 
         val path = Path()
         val cx = size.width / 2f
         val cy = size.height / 2f
         val rx = (size.width / 2f) / (1f + amplitude)
         val ry = (size.height / 2f) / (1f + amplitude)
-        val steps = lobes * 12
+        val steps = lobes * 6
 
         for (i in 0..steps) {
             val angle = (i.toFloat() / steps) * 2f * Math.PI.toFloat()
@@ -65,7 +69,7 @@ class CookieShape(
         }
         path.close()
         val outline = Outline.Generic(path)
-        outlineCache.put(key, outline)
+        sharedOutlineCache.put(key, outline)
         return outline
     }
 
@@ -83,9 +87,13 @@ class CookieShape(
  */
 class SuperellipseShape(
     val n: Float = 5f,
-    private val steps: Int = 96
+    private val steps: Int = 48
 ) : Shape {
-    private val outlineCache = LruCache<Long, Outline>(16)
+    private data class CacheKey(val nBits: Int, val steps: Int, val wBits: Int, val hBits: Int)
+
+    companion object {
+        private val sharedOutlineCache = LruCache<CacheKey, Outline>(32)
+    }
 
     override fun createOutline(
         size: Size,
@@ -95,8 +103,8 @@ class SuperellipseShape(
         if (size.width <= 0f || size.height <= 0f) {
             return Outline.Rectangle(androidx.compose.ui.geometry.Rect.Zero)
         }
-        val key = (size.width.toRawBits().toLong() shl 32) or (size.height.toRawBits().toLong() and 0xFFFFFFFFL)
-        outlineCache.get(key)?.let { return it }
+        val key = CacheKey(n.toRawBits(), steps, size.width.toRawBits(), size.height.toRawBits())
+        sharedOutlineCache.get(key)?.let { return it }
 
         val path = Path()
         val cx = size.width / 2f
@@ -115,7 +123,7 @@ class SuperellipseShape(
         }
         path.close()
         val outline = Outline.Generic(path)
-        outlineCache.put(key, outline)
+        sharedOutlineCache.put(key, outline)
         return outline
     }
 
@@ -135,6 +143,7 @@ class RoundedPolygonShape(
     private val polygon: RoundedPolygon
 ) : Shape {
     private val outlineCache = LruCache<Long, Outline>(16)
+    private val bounds: FloatArray by lazy { polygon.calculateBounds() }
 
     override fun createOutline(
         size: Size,
@@ -147,7 +156,6 @@ class RoundedPolygonShape(
         val key = (size.width.toRawBits().toLong() shl 32) or (size.height.toRawBits().toLong() and 0xFFFFFFFFL)
         outlineCache.get(key)?.let { return it }
 
-        val bounds = polygon.calculateBounds()
         val bw = (bounds[2] - bounds[0]).coerceAtLeast(0.001f)
         val bh = (bounds[3] - bounds[1]).coerceAtLeast(0.001f)
         val path = android.graphics.Path()

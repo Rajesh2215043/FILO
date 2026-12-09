@@ -24,6 +24,12 @@ sealed class AppAction {
     data class SetShowThemeSheet(val show: Boolean) : AppAction()
     data class SetShowBatchRenameDialog(val show: Boolean) : AppAction()
     data class SetSortMode(val mode: SortMode) : AppAction()
+    data class SetSortPreference(
+        val field: SortField,
+        val direction: SortDirection,
+        val scope: SortScope
+    ) : AppAction()
+    object ClearFolderSortOverride : AppAction()
     data class ShowToast(val message: String) : AppAction()
     data class SetShowHiddenFiles(val show: Boolean) : AppAction()
     data class SetHasSeenHideWarning(val seen: Boolean) : AppAction()

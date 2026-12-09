@@ -3,12 +3,18 @@ package com.filo.filemanager.ui
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Environment
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,13 +51,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
@@ -80,14 +89,24 @@ import com.filo.filemanager.ui.expressive.OrionTonalIcon
 import com.filo.filemanager.ui.expressive.orionSpringClick
 import com.filo.filemanager.ui.theme.LocalAppFont
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+private data class PdfTextSelection(
+    val pageIndex: Int,
+    val startIndex: Int,
+    val endIndex: Int
+)
 
 private val InvertColorFilter = ColorFilter.colorMatrix(
     ColorMatrix(
@@ -167,8 +186,42 @@ fun DocumentViewerScreen(
     var showChrome by remember { mutableStateOf(true) }
     var invertColors by remember { mutableStateOf(false) }
     var showPagesGrid by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
     var isBottomExpanded by remember { mutableStateOf(false) }
     var bookmarkedPages by remember { mutableStateOf(setOf<Int>()) }
+
+    // Interactive PDF Text Selection state
+    val isPdfDocument = remember(fileItem.name, renderer) {
+        fileItem.name.endsWith(".pdf", ignoreCase = true) || renderer is NativePdfRenderer
+    }
+    val pageTextBoxes = remember(fileItem.path, rendererVersion) {
+        mutableStateMapOf<Int, List<PdfCharBox>>()
+    }
+    var activeSelection by remember(fileItem.path, rendererVersion) {
+        mutableStateOf<PdfTextSelection?>(null)
+    }
+    var wholeDocSelectedText by remember(fileItem.path, rendererVersion) {
+        mutableStateOf<String?>(null)
+    }
+    var isDraggingSelectionHandle by remember { mutableStateOf(false) }
+    var snippetToExport by remember { mutableStateOf<String?>(null) }
+
+    val selectedText: String by remember {
+        derivedStateOf {
+            wholeDocSelectedText ?: run {
+                val sel = activeSelection ?: return@run ""
+                val boxes = pageTextBoxes[sel.pageIndex] ?: return@run ""
+                if (boxes.isEmpty()) return@run ""
+                val s = minOf(sel.startIndex, sel.endIndex).coerceIn(0, boxes.lastIndex)
+                val e = maxOf(sel.startIndex, sel.endIndex).coerceIn(s, boxes.lastIndex)
+                buildString {
+                    for (i in s..e) {
+                        append(boxes[i].text)
+                    }
+                }.trim()
+            }
+        }
+    }
 
     val currentPage by remember {
         derivedStateOf {
@@ -187,6 +240,12 @@ fun DocumentViewerScreen(
 
     BackHandler {
         when {
+            snippetToExport != null -> snippetToExport = null
+            showExportSheet -> showExportSheet = false
+            activeSelection != null || wholeDocSelectedText != null -> {
+                activeSelection = null
+                wholeDocSelectedText = null
+            }
             showPagesGrid -> showPagesGrid = false
             isBottomExpanded -> isBottomExpanded = false
             scale > 1.05f -> {
@@ -201,6 +260,14 @@ fun DocumentViewerScreen(
     fun resetZoom() {
         scale = 1f
         panOffset = Offset.Zero
+    }
+
+    suspend fun ensurePdfTextBoxes(pageIdx: Int): List<PdfCharBox> {
+        pageTextBoxes[pageIdx]?.let { return it }
+        val pdfRenderer = renderer as? NativePdfRenderer ?: return emptyList()
+        val boxes = pdfRenderer.extractPageTextBoxes(pageIdx)
+        pageTextBoxes[pageIdx] = boxes
+        return boxes
     }
 
     Box(
@@ -251,7 +318,7 @@ fun DocumentViewerScreen(
                     (baseRenderWidth * mult).roundToInt().coerceIn(720, 2800)
                 }
 
-                // Preload adjacent pages around currentPage for instant scrolling
+                // Preload adjacent pages + PDF text boxes around currentPage
                 LaunchedEffect(currentPage, renderTierWidth, rendererVersion) {
                     val activeRenderer = renderer ?: return@LaunchedEffect
                     withContext(Dispatchers.IO) {
@@ -267,22 +334,54 @@ fun DocumentViewerScreen(
                             }
                         }
                     }
+                    if (activeRenderer is NativePdfRenderer) {
+                        for (idx in listOf(currentPage, currentPage + 1)) {
+                            if (idx in 0 until pageCount && !pageTextBoxes.containsKey(idx)) {
+                                ensurePdfTextBoxes(idx)
+                            }
+                        }
+                    }
                 }
 
-                val topPadding = if (showChrome) 92.dp else 16.dp
-                val bottomPadding = if (showChrome) 170.dp else 28.dp
+                val safeTopInset = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+                    .asPaddingValues()
+                    .calculateTopPadding()
+                val safeBottomInset = WindowInsets.navigationBars
+                    .asPaddingValues()
+                    .calculateBottomPadding()
+
+                val topPadding by animateDpAsState(
+                    targetValue = if (showChrome) safeTopInset + 72.dp else safeTopInset + 16.dp,
+                    animationSpec = tween(180),
+                    label = "docTopPadding"
+                )
+                val bottomPadding by animateDpAsState(
+                    targetValue = if (showChrome) {
+                        safeBottomInset + if (pageCount > 1) 148.dp else 104.dp
+                    } else {
+                        safeBottomInset + 20.dp
+                    },
+                    animationSpec = tween(180),
+                    label = "docBottomPadding"
+                )
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .clipToBounds()
                         .onSizeChanged { viewportSize = it }
-                        .pointerInput(Unit) {
+                        .pointerInput(activeSelection, wholeDocSelectedText) {
                             detectTapGestures(
                                 onTap = {
-                                    showChrome = !showChrome
+                                    if (activeSelection != null || wholeDocSelectedText != null) {
+                                        activeSelection = null
+                                        wholeDocSelectedText = null
+                                    } else {
+                                        showChrome = !showChrome
+                                    }
                                 },
                                 onDoubleTap = { tapOffset ->
+                                    if (isDraggingSelectionHandle) return@detectTapGestures
                                     haptics.tap()
                                     if (scale > 1.25f) {
                                         scale = 1f
@@ -304,8 +403,12 @@ fun DocumentViewerScreen(
                         .pointerInput(viewportSize) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
+                                if (isDraggingSelectionHandle) return@awaitEachGesture
                                 do {
                                     val event = awaitPointerEvent()
+                                    if (isDraggingSelectionHandle || event.changes.any { it.isConsumed }) {
+                                        continue
+                                    }
                                     val pressedCount = event.changes.count { it.pressed }
                                     if (pressedCount >= 2) {
                                         val zoomChange = event.calculateZoom()
@@ -348,6 +451,7 @@ fun DocumentViewerScreen(
                 ) {
                     LazyColumn(
                         state = listState,
+                        userScrollEnabled = !isDraggingSelectionHandle,
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
@@ -357,17 +461,19 @@ fun DocumentViewerScreen(
                                 translationY = panOffset.y
                             },
                         contentPadding = PaddingValues(
-                            top = with(density) { topPadding },
-                            bottom = with(density) { bottomPadding },
+                            top = topPadding,
+                            bottom = bottomPadding,
                             start = 10.dp,
                             end = 10.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
                     ) {
                         items(
                             count = pageCount,
                             key = { idx -> "$rendererVersion-$idx" }
                         ) { index ->
+                            val pageSelection = activeSelection?.takeIf { it.pageIndex == index }
+                            val boxes = pageTextBoxes[index].orEmpty()
                             PdfContinuousPageCard(
                                 pageIndex = index,
                                 pageCount = pageCount,
@@ -376,7 +482,23 @@ fun DocumentViewerScreen(
                                 baseWidth = baseRenderWidth,
                                 cache = pageCache,
                                 invertColors = invertColors,
-                                isBookmarked = bookmarkedPages.contains(index)
+                                isBookmarked = bookmarkedPages.contains(index),
+                                isPdf = isPdfDocument,
+                                charBoxes = boxes,
+                                selection = pageSelection,
+                                isWholeDocHighlighted = wholeDocSelectedText != null,
+                                zoomScale = scale,
+                                onUpdateSelection = { updated ->
+                                    wholeDocSelectedText = null
+                                    activeSelection = updated
+                                },
+                                onDragHandleStateChanged = { dragging ->
+                                    isDraggingSelectionHandle = dragging
+                                },
+                                onEnsureTextBoxesLoaded = { ensurePdfTextBoxes(index) },
+                                onNoTextFeedback = {
+                                    onAction(AppAction.ShowToast("No selectable text on this page"))
+                                }
                             )
                         }
                     }
@@ -404,6 +526,7 @@ fun DocumentViewerScreen(
                 scale = scale,
                 invertColors = invertColors,
                 isBookmarked = bookmarkedPages.contains(currentPage),
+                isPdf = isPdfDocument,
                 onBack = onClose,
                 onResetZoom = { resetZoom() },
                 onToggleInvert = {
@@ -421,6 +544,78 @@ fun DocumentViewerScreen(
                 onOpenPagesGrid = {
                     haptics.tap()
                     showPagesGrid = true
+                },
+                onOpenExport = {
+                    haptics.tap()
+                    showExportSheet = true
+                }
+            )
+        }
+
+        // ═══ FLOATING CONTEXTUAL TEXT SELECTION TOOLBAR ═══
+        AnimatedVisibility(
+            visible = selectedText.isNotEmpty() && !needsPassword,
+            enter = fadeIn(tween(160)) + slideInVertically(tween(180)) { -it / 2 },
+            exit = fadeOut(tween(140)) + slideOutVertically(tween(150)) { -it / 2 },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = if (showChrome) 68.dp else 12.dp, start = 12.dp, end = 12.dp)
+        ) {
+            PdfSelectionToolbar(
+                selectedText = selectedText,
+                pageCount = pageCount,
+                isWholePageSelected = run {
+                    val sel = activeSelection
+                    val boxes = sel?.let { pageTextBoxes[it.pageIndex] }
+                    sel != null && boxes != null && boxes.isNotEmpty() &&
+                        minOf(sel.startIndex, sel.endIndex) == 0 &&
+                        maxOf(sel.startIndex, sel.endIndex) == boxes.lastIndex
+                },
+                isWholeDocSelected = wholeDocSelectedText != null,
+                onCopy = {
+                    haptics.tap()
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("PDF Text", selectedText))
+                    onAction(AppAction.ShowToast("Copied to clipboard"))
+                },
+                onShare = {
+                    haptics.tap()
+                    ExportUtils.sharePlainText(context, selectedText, "Share selected text")
+                },
+                onSelectAllPage = {
+                    haptics.tap()
+                    coroutineScope.launch {
+                        val targetPage = activeSelection?.pageIndex ?: currentPage
+                        val boxes = ensurePdfTextBoxes(targetPage)
+                        if (boxes.isNotEmpty()) {
+                            wholeDocSelectedText = null
+                            activeSelection = PdfTextSelection(targetPage, 0, boxes.lastIndex)
+                        } else {
+                            onAction(AppAction.ShowToast("No embedded text detected on this page"))
+                        }
+                    }
+                },
+                onSelectAllDocument = {
+                    haptics.tap()
+                    coroutineScope.launch {
+                        val pdfRenderer = renderer as? NativePdfRenderer ?: return@launch
+                        val allText = pdfRenderer.extractTextForPages((0 until pageCount).toList())
+                        if (allText.isBlank()) {
+                            onAction(AppAction.ShowToast("No embedded text detected in document"))
+                        } else {
+                            activeSelection = null
+                            wholeDocSelectedText = allText.trim()
+                        }
+                    }
+                },
+                onExportTxt = {
+                    haptics.tap()
+                    snippetToExport = selectedText
+                },
+                onDismiss = {
+                    activeSelection = null
+                    wholeDocSelectedText = null
                 }
             )
         }
@@ -454,6 +649,7 @@ fun DocumentViewerScreen(
                     pageCount = pageCount,
                     isExpanded = isBottomExpanded,
                     onToggleExpand = { isBottomExpanded = !isBottomExpanded },
+                    onExportClick = { showExportSheet = true },
                     onAction = onAction,
                     context = context
                 )
@@ -541,6 +737,25 @@ fun DocumentViewerScreen(
                 }
             }
         }
+
+        if (showExportSheet) {
+            PdfExportBottomSheet(
+                fileItem = fileItem,
+                externalRenderer = renderer as? NativePdfRenderer,
+                currentPage = currentPage,
+                onDismiss = { showExportSheet = false },
+                onFeedback = { msg -> onAction(AppAction.ShowToast(msg)) }
+            )
+        }
+
+        if (snippetToExport != null) {
+            ExportSelectedTextSheet(
+                selectedText = snippetToExport!!,
+                sourceFile = fileItem,
+                onDismiss = { snippetToExport = null },
+                onFeedback = { msg -> onAction(AppAction.ShowToast(msg)) }
+            )
+        }
     }
 }
 
@@ -553,10 +768,22 @@ private fun PdfContinuousPageCard(
     baseWidth: Int,
     cache: LruCache<String, Bitmap>,
     invertColors: Boolean,
-    isBookmarked: Boolean
+    isBookmarked: Boolean,
+    isPdf: Boolean,
+    charBoxes: List<PdfCharBox>,
+    selection: PdfTextSelection?,
+    isWholeDocHighlighted: Boolean,
+    zoomScale: Float,
+    onUpdateSelection: (PdfTextSelection?) -> Unit,
+    onDragHandleStateChanged: (Boolean) -> Unit,
+    onEnsureTextBoxesLoaded: suspend () -> List<PdfCharBox>,
+    onNoTextFeedback: () -> Unit
 ) {
     val colors = ExpressiveTheme.colors
+    val haptics = LocalHaptics.current
+    val density = LocalDensity.current
     var aspectRatio by remember(pageIndex, renderer) { mutableFloatStateOf(1f / 1.414f) }
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
 
     val targetKey = "$pageIndex@$renderWidth"
     val fallbackKey = "$pageIndex@$baseWidth"
@@ -576,7 +803,6 @@ private fun PdfContinuousPageCard(
         if (cached != null) {
             bitmap = cached
         } else {
-            // Keep base bitmap visible while high-res zoom render loads
             if (bitmap == null) {
                 bitmap = cache.get(fallbackKey)
             }
@@ -590,10 +816,21 @@ private fun PdfContinuousPageCard(
         }
     }
 
+    val currentBoxes by rememberUpdatedState(charBoxes)
+    val currentSelection by rememberUpdatedState(selection)
+    val currentZoomScale by rememberUpdatedState(zoomScale)
+
+    LaunchedEffect(pageIndex, isPdf, bitmap, renderer) {
+        if (isPdf && bitmap != null && currentBoxes.isEmpty()) {
+            onEnsureTextBoxesLoaded()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
+            .onSizeChanged { cardSize = it }
             .shadow(
                 elevation = 4.dp,
                 shape = RoundedCornerShape(10.dp),
@@ -606,6 +843,190 @@ private fun PdfContinuousPageCard(
                 width = 0.75.dp,
                 color = colors.line.copy(alpha = colors.lineAlpha),
                 shape = RoundedCornerShape(10.dp)
+            )
+            .then(
+                if (isPdf) {
+                    Modifier.pointerInput(pageIndex) {
+                        val scopeCtx = currentCoroutineContext()
+                        while (scopeCtx.isActive) {
+                            var pendingLongPress: Pair<Offset, PointerId>? = null
+                            awaitPointerEventScope {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                if (cardSize.width <= 0 || cardSize.height <= 0) return@awaitPointerEventScope
+
+                                val sel = currentSelection
+                                val boxes = currentBoxes
+
+                                // 1. Check if user grabbed Start or End selection handle
+                                if (sel != null && boxes.isNotEmpty() && sel.startIndex in boxes.indices && sel.endIndex in boxes.indices) {
+                                    val minIdx = minOf(sel.startIndex, sel.endIndex)
+                                    val maxIdx = maxOf(sel.startIndex, sel.endIndex)
+                                    val startBox = boxes[minIdx]
+                                    val endBox = boxes[maxIdx]
+                                    val startHandlePos = Offset(startBox.left * cardSize.width, startBox.bottom * cardSize.height)
+                                    val endHandlePos = Offset(endBox.right * cardSize.width, endBox.bottom * cardSize.height)
+                                    val hitRadius = with(density) { (30.dp.toPx() / currentZoomScale.coerceAtLeast(1f)).coerceAtLeast(18f) }
+
+                                    val distStart = (down.position - startHandlePos).getDistance()
+                                    val distEnd = (down.position - endHandlePos).getDistance()
+                                    val draggingStart = distStart <= hitRadius && distStart <= distEnd
+                                    val draggingEnd = !draggingStart && distEnd <= hitRadius
+
+                                    if (draggingStart || draggingEnd) {
+                                        down.consume()
+                                        onDragHandleStateChanged(true)
+                                        haptics.tap()
+                                        var anchorStart = minIdx
+                                        var anchorEnd = maxIdx
+                                        try {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val activeChange = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                                if (activeChange == null || !activeChange.pressed) break
+                                                activeChange.consume()
+                                                val nx = (activeChange.position.x / cardSize.width).coerceIn(0f, 1f)
+                                                val ny = (activeChange.position.y / cardSize.height).coerceIn(0f, 1f)
+                                                val hitIdx = findNearestPdfCharIndex(boxes, nx, ny)
+                                                if (hitIdx >= 0) {
+                                                    if (draggingStart) anchorStart = hitIdx else anchorEnd = hitIdx
+                                                    onUpdateSelection(
+                                                        PdfTextSelection(
+                                                            pageIndex = pageIndex,
+                                                            startIndex = minOf(anchorStart, anchorEnd),
+                                                            endIndex = maxOf(anchorStart, anchorEnd)
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        } finally {
+                                            onDragHandleStateChanged(false)
+                                        }
+                                        return@awaitPointerEventScope
+                                    }
+                                }
+
+                                // 2. Wait for single-finger long press without exceeding touchSlop
+                                val touchSlop = viewConfiguration.touchSlop
+                                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                                val startMs = System.currentTimeMillis()
+                                var longPressed = false
+                                var canceledOrMoved = false
+
+                                while (!canceledOrMoved) {
+                                    val remaining = longPressMs - (System.currentTimeMillis() - startMs)
+                                    if (remaining <= 0L) {
+                                        longPressed = true
+                                        break
+                                    }
+                                    val event = withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                                    if (event == null) {
+                                        longPressed = true
+                                        break
+                                    }
+                                    if (event.changes.count { it.pressed } != 1) {
+                                        canceledOrMoved = true
+                                        break
+                                    }
+                                    val ch = event.changes.first()
+                                    if (!ch.pressed || (ch.position - down.position).getDistance() > touchSlop) {
+                                        canceledOrMoved = true
+                                        break
+                                    }
+                                }
+
+                                if (longPressed) {
+                                    if (currentBoxes.isNotEmpty()) {
+                                        val activeBoxes = currentBoxes
+                                        val nx = (down.position.x / cardSize.width).coerceIn(0f, 1f)
+                                        val ny = (down.position.y / cardSize.height).coerceIn(0f, 1f)
+                                        val hitIdx = findNearestPdfCharIndex(activeBoxes, nx, ny, maxNormalizedDist = 0.08f)
+                                        if (hitIdx >= 0) {
+                                            onDragHandleStateChanged(true)
+                                            haptics.tap()
+                                            val (wordStart, wordEnd) = expandWordBounds(activeBoxes, hitIdx)
+                                            val anchorIdx = wordStart
+                                            onUpdateSelection(PdfTextSelection(pageIndex, wordStart, wordEnd))
+                                            try {
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val ch = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                                    if (ch == null || !ch.pressed) break
+                                                    ch.consume()
+                                                    val dnx = (ch.position.x / cardSize.width).coerceIn(0f, 1f)
+                                                    val dny = (ch.position.y / cardSize.height).coerceIn(0f, 1f)
+                                                    val dHit = findNearestPdfCharIndex(activeBoxes, dnx, dny)
+                                                    if (dHit >= 0) {
+                                                        onUpdateSelection(
+                                                            PdfTextSelection(
+                                                                pageIndex = pageIndex,
+                                                                startIndex = minOf(anchorIdx, dHit),
+                                                                endIndex = maxOf(anchorIdx, dHit)
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            } finally {
+                                                onDragHandleStateChanged(false)
+                                            }
+                                        } else {
+                                            onNoTextFeedback()
+                                        }
+                                    } else {
+                                        pendingLongPress = down.position to down.id
+                                    }
+                                }
+                            }
+
+                            val pending = pendingLongPress
+                            if (pending != null) {
+                                val (pressPos, pointerId) = pending
+                                val activeBoxes = onEnsureTextBoxesLoaded()
+                                if (activeBoxes.isEmpty()) {
+                                    onNoTextFeedback()
+                                } else {
+                                    val nx = (pressPos.x / cardSize.width).coerceIn(0f, 1f)
+                                    val ny = (pressPos.y / cardSize.height).coerceIn(0f, 1f)
+                                    val hitIdx = findNearestPdfCharIndex(activeBoxes, nx, ny, maxNormalizedDist = 0.08f)
+                                    if (hitIdx >= 0) {
+                                        onDragHandleStateChanged(true)
+                                        haptics.tap()
+                                        val (wordStart, wordEnd) = expandWordBounds(activeBoxes, hitIdx)
+                                        val anchorIdx = wordStart
+                                        onUpdateSelection(PdfTextSelection(pageIndex, wordStart, wordEnd))
+                                        try {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val ch = event.changes.firstOrNull { it.id == pointerId } ?: event.changes.firstOrNull()
+                                                    if (ch == null || !ch.pressed) break
+                                                    ch.consume()
+                                                    val dnx = (ch.position.x / cardSize.width).coerceIn(0f, 1f)
+                                                    val dny = (ch.position.y / cardSize.height).coerceIn(0f, 1f)
+                                                    val dHit = findNearestPdfCharIndex(activeBoxes, dnx, dny)
+                                                    if (dHit >= 0) {
+                                                        onUpdateSelection(
+                                                            PdfTextSelection(
+                                                                pageIndex = pageIndex,
+                                                                startIndex = minOf(anchorIdx, dHit),
+                                                                endIndex = maxOf(anchorIdx, dHit)
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } finally {
+                                            onDragHandleStateChanged(false)
+                                        }
+                                    } else {
+                                        onNoTextFeedback()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
             )
     ) {
         if (bitmap != null) {
@@ -623,6 +1044,102 @@ private fun PdfContinuousPageCard(
                     strokeWidth = 2.5.dp,
                     color = colors.accent
                 )
+            }
+        }
+
+        // Interactive text selection highlight + draggable handles overlay
+        val hasHighlight = (selection != null || isWholeDocHighlighted) && charBoxes.isNotEmpty()
+        if (hasHighlight) {
+            val highlightColor = colors.accent.copy(alpha = 0.36f)
+            val handleColor = colors.accent
+            val minIdx = if (isWholeDocHighlighted) 0 else minOf(selection!!.startIndex, selection.endIndex).coerceIn(0, charBoxes.lastIndex)
+            val maxIdx = if (isWholeDocHighlighted) charBoxes.lastIndex else maxOf(selection!!.startIndex, selection.endIndex).coerceIn(minIdx, charBoxes.lastIndex)
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                // Group contiguous selected boxes on the same line into merged highlight rects
+                var lineLeft = -1f
+                var lineTop = 0f
+                var lineRight = 0f
+                var lineBottom = 0f
+
+                fun flushLineRect() {
+                    if (lineLeft >= 0f && lineRight > lineLeft && lineBottom > lineTop) {
+                        drawRoundRect(
+                            color = highlightColor,
+                            topLeft = Offset(lineLeft * w, lineTop * h),
+                            size = Size((lineRight - lineLeft) * w, (lineBottom - lineTop) * h),
+                            cornerRadius = CornerRadius(3f / zoomScale.coerceAtLeast(1f))
+                        )
+                    }
+                    lineLeft = -1f
+                }
+
+                for (i in minIdx..maxIdx) {
+                    val box = charBoxes[i]
+                    if (box.text == "\n") {
+                        flushLineRect()
+                        continue
+                    }
+                    if (box.right <= box.left || box.bottom <= box.top) continue
+                    if (lineLeft < 0f) {
+                        lineLeft = box.left
+                        lineTop = box.top
+                        lineRight = box.right
+                        lineBottom = box.bottom
+                    } else if (abs(box.top - lineTop) < 0.018f && box.left >= lineLeft - 0.02f) {
+                        lineLeft = minOf(lineLeft, box.left)
+                        lineTop = minOf(lineTop, box.top)
+                        lineRight = maxOf(lineRight, box.right)
+                        lineBottom = maxOf(lineBottom, box.bottom)
+                    } else {
+                        flushLineRect()
+                        lineLeft = box.left
+                        lineTop = box.top
+                        lineRight = box.right
+                        lineBottom = box.bottom
+                    }
+                }
+                flushLineRect()
+
+                if (selection != null && !isWholeDocHighlighted) {
+                    val invScale = 1f / zoomScale.coerceAtLeast(1f)
+                    val strokeW = (2.2.dp.toPx() * invScale).coerceAtLeast(1.2f)
+                    val knobRadius = (6.5.dp.toPx() * invScale).coerceAtLeast(4f)
+
+                    val startBox = charBoxes[minIdx]
+                    val sx = startBox.left * w
+                    val sTop = startBox.top * h
+                    val sBot = startBox.bottom * h
+                    drawLine(
+                        color = handleColor,
+                        start = Offset(sx, sTop),
+                        end = Offset(sx, sBot + knobRadius),
+                        strokeWidth = strokeW
+                    )
+                    drawCircle(
+                        color = handleColor,
+                        radius = knobRadius,
+                        center = Offset(sx - knobRadius * 0.45f, sBot + knobRadius)
+                    )
+
+                    val endBox = charBoxes[maxIdx]
+                    val ex = endBox.right * w
+                    val eTop = endBox.top * h
+                    val eBot = endBox.bottom * h
+                    drawLine(
+                        color = handleColor,
+                        start = Offset(ex, eTop),
+                        end = Offset(ex, eBot + knobRadius),
+                        strokeWidth = strokeW
+                    )
+                    drawCircle(
+                        color = handleColor,
+                        radius = knobRadius,
+                        center = Offset(ex + knobRadius * 0.45f, eBot + knobRadius)
+                    )
+                }
             }
         }
 
@@ -674,11 +1191,13 @@ private fun ExpressiveDocTopBar(
     scale: Float,
     invertColors: Boolean,
     isBookmarked: Boolean,
+    isPdf: Boolean,
     onBack: () -> Unit,
     onResetZoom: () -> Unit,
     onToggleInvert: () -> Unit,
     onToggleBookmark: () -> Unit,
-    onOpenPagesGrid: () -> Unit
+    onOpenPagesGrid: () -> Unit,
+    onOpenExport: () -> Unit
 ) {
     val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
@@ -749,6 +1268,16 @@ private fun ExpressiveDocTopBar(
                         imageVector = Icons.Outlined.FitScreen,
                         contentDescription = "Reset zoom",
                         tint = colors.accent
+                    )
+                }
+            }
+
+            if (isPdf) {
+                IconButton(onClick = onOpenExport) {
+                    Icon(
+                        imageVector = Icons.Outlined.IosShare,
+                        contentDescription = "Export / Save As",
+                        tint = colors.text
                     )
                 }
             }
@@ -1219,6 +1748,7 @@ private fun ExpressiveDocBottomSheet(
     pageCount: Int,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
+    onExportClick: () -> Unit,
     onAction: (AppAction) -> Unit,
     context: Context
 ) {
@@ -1325,6 +1855,11 @@ private fun ExpressiveDocBottomSheet(
                 )
 
                 if (ext == "pdf") {
+                    DocActionCard(
+                        icon = Icons.Outlined.IosShare,
+                        label = "Export",
+                        onClick = onExportClick
+                    )
                     DocActionCard(
                         icon = Icons.Outlined.Print,
                         label = "Print",
@@ -1553,6 +2088,303 @@ private fun DocDetailItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+private fun findNearestPdfCharIndex(
+    boxes: List<PdfCharBox>,
+    normX: Float,
+    normY: Float,
+    maxNormalizedDist: Float = Float.MAX_VALUE
+): Int {
+    var bestIdx = -1
+    var bestScore = Float.MAX_VALUE
+    for (i in boxes.indices) {
+        val box = boxes[i]
+        if (box.isWhitespaceOnly && box.right <= box.left) continue
+        val dx = when {
+            normX < box.left -> box.left - normX
+            normX > box.right -> normX - box.right
+            else -> 0f
+        }
+        val dy = when {
+            normY < box.top -> box.top - normY
+            normY > box.bottom -> normY - box.bottom
+            else -> 0f
+        }
+        val score = dy * 3.5f + dx
+        if (score < bestScore) {
+            bestScore = score
+            bestIdx = i
+        }
+    }
+    if (bestIdx >= 0 && maxNormalizedDist < Float.MAX_VALUE) {
+        val chosen = boxes[bestIdx]
+        val dx = when {
+            normX < chosen.left -> chosen.left - normX
+            normX > chosen.right -> normX - chosen.right
+            else -> 0f
+        }
+        val dy = when {
+            normY < chosen.top -> chosen.top - normY
+            normY > chosen.bottom -> normY - chosen.bottom
+            else -> 0f
+        }
+        if (hypot(dx, dy) > maxNormalizedDist) return -1
+    }
+    return bestIdx
+}
+
+private fun expandWordBounds(boxes: List<PdfCharBox>, centerIdx: Int): Pair<Int, Int> {
+    if (centerIdx !in boxes.indices) return 0 to 0
+    if (boxes[centerIdx].isWhitespaceOnly) return centerIdx to centerIdx
+    var start = centerIdx
+    while (start > 0 && !boxes[start - 1].isWhitespaceOnly) {
+        start--
+    }
+    var end = centerIdx
+    while (end < boxes.lastIndex && !boxes[end + 1].isWhitespaceOnly) {
+        end++
+    }
+    return start to end
+}
+
+@Composable
+private fun PdfSelectionToolbar(
+    selectedText: String,
+    pageCount: Int,
+    isWholePageSelected: Boolean,
+    isWholeDocSelected: Boolean,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onSelectAllPage: () -> Unit,
+    onSelectAllDocument: () -> Unit,
+    onExportTxt: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = colors.container.copy(alpha = 0.97f),
+        shadowElevation = 10.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha * 1.4f))
+    ) {
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SelectionToolbarAction(
+                icon = Icons.Outlined.ContentCopy,
+                label = "Copy",
+                onClick = onCopy
+            )
+            SelectionToolbarAction(
+                icon = Icons.Outlined.Share,
+                label = "Share",
+                onClick = onShare
+            )
+            if (!isWholePageSelected && !isWholeDocSelected) {
+                SelectionToolbarAction(
+                    icon = Icons.Outlined.SelectAll,
+                    label = "Select All",
+                    onClick = onSelectAllPage
+                )
+            } else if (pageCount > 1 && !isWholeDocSelected) {
+                SelectionToolbarAction(
+                    icon = Icons.Outlined.SelectAll,
+                    label = "All Pages",
+                    onClick = onSelectAllDocument
+                )
+            }
+            SelectionToolbarAction(
+                icon = Icons.Outlined.Description,
+                label = "Export .txt",
+                onClick = onExportTxt
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Clear selection",
+                    tint = colors.muted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionToolbarAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = colors.accent,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = LocalAppFont.current,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.text,
+            maxLines = 1
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExportSelectedTextSheet(
+    selectedText: String,
+    sourceFile: FileItem,
+    onDismiss: () -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val defaultName = remember(sourceFile.name) {
+        val base = sourceFile.name.substringBeforeLast('.').ifBlank { "document" }
+        "${base}_selection.txt"
+    }
+    var fileName by remember(defaultName) { mutableStateOf(defaultName) }
+    var showFolderPicker by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    fun saveToDestination(dest: ExportDestination) {
+        isSaving = true
+        scope.launch {
+            val res = ExportUtils.exportPlainTextSnippet(
+                context = context,
+                text = selectedText,
+                suggestedFileName = fileName.ifBlank { defaultName },
+                destination = dest
+            )
+            isSaving = false
+            res.onSuccess { batch ->
+                if (dest is ExportDestination.ShareOnly) {
+                    ExportUtils.launchShareIntent(
+                        context = context,
+                        uris = batch.shareUris,
+                        mimeType = "text/plain",
+                        chooserTitle = "Share text file"
+                    )
+                }
+                onFeedback(batch.message)
+                onDismiss()
+            }.onFailure { err ->
+                onFeedback(err.localizedMessage ?: "Failed to save text.")
+            }
+        }
+    }
+
+    val safTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            saveToDestination(ExportDestination.SafTree(treeUri))
+        }
+    }
+
+    if (showFolderPicker) {
+        val initialDir = File(sourceFile.path).parentFile?.takeIf { it.exists() && it.canRead() }?.absolutePath
+            ?: Environment.getExternalStorageDirectory().absolutePath
+        FolderPickerDialog(
+            initialPath = initialDir,
+            onDismiss = { showFolderPicker = false },
+            onFolderSelected = { chosen ->
+                showFolderPicker = false
+                saveToDestination(ExportDestination.LocalFolder(chosen))
+            },
+            confirmLabel = "Save here"
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        dragHandle = null,
+        containerColor = colors.container,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp)
+                .padding(top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Export Selection as .txt",
+                fontFamily = LocalAppFont.current,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.text
+            )
+            Text(
+                text = "${selectedText.length} characters selected",
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.sp,
+                color = colors.muted
+            )
+            OutlinedTextField(
+                value = fileName,
+                onValueChange = { fileName = it },
+                label = { Text("Filename") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { showFolderPicker = true },
+                    enabled = !isSaving,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink),
+                    modifier = Modifier.weight(1f).height(46.dp)
+                ) {
+                    Text("Save to Folder", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = { saveToDestination(ExportDestination.ShareOnly) },
+                    enabled = !isSaving,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).height(46.dp)
+                ) {
+                    Text("Share .txt", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            OutlinedButton(
+                onClick = { safTreeLauncher.launch(null) },
+                enabled = !isSaving,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(42.dp)
+            ) {
+                Text("Choose via System Picker (SAF / SD Card)", fontFamily = LocalAppFont.current)
+            }
         }
     }
 }

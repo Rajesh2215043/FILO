@@ -39,7 +39,8 @@ fun FileInfoBottomSheet(
     onShare: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
-    onToggleHide: () -> Unit = {}
+    onToggleHide: () -> Unit = {},
+    onExport: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = ExpressiveTheme.colors
@@ -138,6 +139,14 @@ fun FileInfoBottomSheet(
                     accent = ExpressiveColors.OrionAmber,
                     onClick = onRename
                 )
+                if (onExport != null) {
+                    OrionActionTile(
+                        title = "Export",
+                        icon = Icons.Outlined.IosShare,
+                        accent = ExpressiveColors.OrionTeal,
+                        onClick = onExport
+                    )
+                }
                 val isHidden = file.name.startsWith(".")
                 OrionActionTile(
                     title = if (isHidden) "Unhide" else "Hide",

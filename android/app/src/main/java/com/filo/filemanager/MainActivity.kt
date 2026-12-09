@@ -161,6 +161,7 @@ class MainActivity : FragmentActivity() {
         }
 
         try {
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
             coil.Coil.setImageLoader {
                 coil.ImageLoader.Builder(applicationContext)
                     .components {
@@ -168,6 +169,8 @@ class MainActivity : FragmentActivity() {
                         add(com.filo.filemanager.ui.DocumentThumbnailFetcher.Factory())
                         add(com.filo.filemanager.ui.DocumentThumbnailFetcher.UriFactory())
                     }
+                    .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(3))
+                    .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(2))
                     .memoryCache {
                         coil.memory.MemoryCache.Builder(applicationContext)
                             .maxSizePercent(0.25)
@@ -223,6 +226,8 @@ class MainActivity : FragmentActivity() {
                         is AppAction.SetFilter -> viewModel.setFilter(action.filter)
                         is AppAction.ToggleViewMode -> viewModel.toggleViewMode()
                         is AppAction.SetSortMode -> viewModel.setSortMode(action.mode)
+                        is AppAction.SetSortPreference -> viewModel.setSortPreference(action.field, action.direction, action.scope)
+                        is AppAction.ClearFolderSortOverride -> viewModel.clearFolderSortOverride()
                         is AppAction.SetTrashScreenVisible -> viewModel.setTrashScreenVisible(action.visible)
                         is AppAction.SetCleanerScreenVisible -> viewModel.setCleanerScreenVisible(action.visible)
                         is AppAction.SetShowSettingsScreen -> viewModel.setShowSettingsScreen(action.show)

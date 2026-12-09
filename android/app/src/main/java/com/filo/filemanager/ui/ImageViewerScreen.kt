@@ -106,6 +106,7 @@ fun ImageViewerScreen(
     )
     var showControls by remember { mutableStateOf(true) }
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var dismissDragProgress by remember { mutableFloatStateOf(0f) }
 
@@ -123,6 +124,7 @@ fun ImageViewerScreen(
     BackHandler {
         when {
             showDeleteConfirm -> showDeleteConfirm = false
+            showExportSheet -> showExportSheet = false
             showInfoSheet -> showInfoSheet = false
             !showControls -> showControls = true
             else -> onClose()
@@ -211,6 +213,10 @@ fun ImageViewerScreen(
                         onShowInfo = {
                             haptics.tap()
                             showInfoSheet = true
+                        },
+                        onExport = {
+                            haptics.tap()
+                            showExportSheet = true
                         },
                         onCastUnavailable = { msg ->
                             onAction(AppAction.ShowToast(msg))
@@ -305,6 +311,10 @@ fun ImageViewerScreen(
                     AestheticFloatingActionDock(
                         file = currentFile,
                         context = context,
+                        onExportClick = {
+                            haptics.tap()
+                            showExportSheet = true
+                        },
                         onDeleteClick = {
                             haptics.tap()
                             showDeleteConfirm = true
@@ -312,6 +322,14 @@ fun ImageViewerScreen(
                     )
                 }
             }
+        }
+
+        if (showExportSheet && currentFile != null) {
+            ImageExportBottomSheet(
+                files = listOf(currentFile),
+                onDismiss = { showExportSheet = false },
+                onFeedback = { msg -> onAction(AppAction.ShowToast(msg)) }
+            )
         }
 
         // Modern EXIF & Details bottom sheet
@@ -486,6 +504,7 @@ private fun AestheticImageTopBar(
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onShowInfo: () -> Unit,
+    onExport: () -> Unit,
     onCastUnavailable: (String) -> Unit
 ) {
     val colors = ExpressiveTheme.colors
@@ -562,6 +581,24 @@ private fun AestheticImageTopBar(
 
         Spacer(modifier = Modifier.width(8.dp))
 
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .orionSpringClick(CircleShape) { onExport() }
+                .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.IosShare,
+                contentDescription = "Export / Save As",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
         val isFav = file.isPinned
         Box(
             modifier = Modifier
@@ -610,6 +647,7 @@ private fun AestheticImageTopBar(
 private fun AestheticFloatingActionDock(
     file: FileItem,
     context: Context,
+    onExportClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val haptics = LocalHaptics.current
@@ -620,12 +658,12 @@ private fun AestheticFloatingActionDock(
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 14.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -648,6 +686,12 @@ private fun AestheticFloatingActionDock(
                         context.startActivity(Intent.createChooser(intent, "Share Image"))
                     } catch (_: Exception) {}
                 }
+            )
+
+            DockActionButton(
+                icon = Icons.Outlined.IosShare,
+                label = "Export",
+                onClick = onExportClick
             )
 
             DockActionButton(

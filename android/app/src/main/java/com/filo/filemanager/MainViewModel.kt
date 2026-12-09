@@ -220,6 +220,9 @@ data class AppState(
     val isSelectionMode: Boolean = false,
     val selectedFiles: ImmutableSet<Int> = persistentSetOf(),
     val sortMode: SortMode = SortMode.ALPHABETICAL,
+    val sortPreference: SortPreference = SortPreference(),
+    val globalSortPreference: SortPreference = SortPreference(),
+    val isFolderSortOverride: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val darkSurfaceStyle: DarkSurfaceStyle = DarkSurfaceStyle.STANDARD,
     val isMonochrome: Boolean = false,
@@ -380,6 +383,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val repository = FileRepository(application)
+    private val sortPrefsStore = SortPreferencesStore(application)
+    private val folderCacheSort = java.util.concurrent.ConcurrentHashMap<String, SortPreference>()
     private var rawFiles: List<FileItem> = emptyList()
     private var loadJob: kotlinx.coroutines.Job? = null
     private var prefetchJob: kotlinx.coroutines.Job? = null
@@ -456,9 +461,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val savedAskBeforeReceiving = prefs.getBoolean("nearby_ask_before_receiving", true)
         val savedMiniPlayerAutoClose = prefs.getInt("mini_player_auto_close_seconds", 0)
 
+        val initialGlobalSort = sortPrefsStore.getGlobalSort()
+        val (initialEffectiveSort, initialIsOverride) = sortPrefsStore.getEffectiveSort("home")
+
         _state.update { it.copy(
-            hasShizuku = false, 
+            hasShizuku = false,
             isLoading = true,
+            sortMode = initialEffectiveSort.toLegacySortMode(),
+            sortPreference = initialEffectiveSort,
+            globalSortPreference = initialGlobalSort,
+            isFolderSortOverride = initialIsOverride,
             themeMode = try { ThemeMode.valueOf(savedTheme ?: "SYSTEM") } catch(e: Exception) { ThemeMode.SYSTEM },
             darkSurfaceStyle = try { DarkSurfaceStyle.valueOf(savedDarkSurfaceStyle) } catch(e: Exception) { DarkSurfaceStyle.STANDARD },
             isMonochrome = prefs.getBoolean("is_monochrome", false),
@@ -665,7 +677,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val path = dir.absolutePath
                 if (_state.value.folderCache.containsKey(path)) continue
                 val fetched = repository.getFiles(path, showHidden = st.showHiddenFiles, skipSort = true)
-                val sorted = applyFiltersAndSort(fetched, st.copy(location = path, filter = "all", query = "")).toImmutableList()
+                val pathSort = sortPrefsStore.getEffectiveSort(path).first
+                val sorted = applyFiltersAndSort(fetched, st.copy(location = path, filter = "all", query = "", sortPreference = pathSort)).toImmutableList()
+                folderCacheSort[path] = pathSort
                 _state.update { curr ->
                     if (curr.folderCache.containsKey(path)) curr
                     else curr.copy(folderCache = curr.folderCache.put(path, sorted))
@@ -673,7 +687,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (!_state.value.folderCache.containsKey(rootDir.absolutePath)) {
                 val fetchedRoot = repository.getFiles(rootDir.absolutePath, showHidden = st.showHiddenFiles, skipSort = true)
-                val sortedRoot = applyFiltersAndSort(fetchedRoot, st.copy(location = rootDir.absolutePath, filter = "all", query = "")).toImmutableList()
+                val rootSort = sortPrefsStore.getEffectiveSort(rootDir.absolutePath).first
+                val sortedRoot = applyFiltersAndSort(fetchedRoot, st.copy(location = rootDir.absolutePath, filter = "all", query = "", sortPreference = rootSort)).toImmutableList()
+                folderCacheSort[rootDir.absolutePath] = rootSort
                 _state.update { curr ->
                     if (curr.folderCache.containsKey(rootDir.absolutePath)) curr
                     else curr.copy(folderCache = curr.folderCache.put(rootDir.absolutePath, sortedRoot))
@@ -686,20 +702,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefetchJob?.cancel()
         val folders = items.asSequence()
             .filter { it.type == "folder" && it.path.startsWith("/") && !it.isLocked && !it.path.contains("/Android/") }
-            .take(4)
+            .take(6)
             .toList()
         if (folders.isEmpty()) return
         prefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(220L)
             val st = _state.value
+            val prefetched = HashMap<String, kotlinx.collections.immutable.ImmutableList<FileItem>>(folders.size)
             for (folder in folders) {
+                kotlinx.coroutines.yield()
                 if (_state.value.folderCache.containsKey(folder.path)) continue
                 try {
                     val fetched = repository.getFiles(folder.path, showHidden = st.showHiddenFiles, skipSort = true)
-                    val sorted = applyFiltersAndSort(fetched, st.copy(location = folder.path, filter = "all", query = "")).toImmutableList()
-                    _state.update { curr ->
-                        curr.copy(folderCache = curr.folderCache.put(folder.path, sorted))
-                    }
+                    val folderSort = sortPrefsStore.getEffectiveSort(folder.path).first
+                    val sorted = applyFiltersAndSort(fetched, st.copy(location = folder.path, filter = "all", query = "", sortPreference = folderSort)).toImmutableList()
+                    folderCacheSort[folder.path] = folderSort
+                    prefetched[folder.path] = sorted
                 } catch (_: Exception) {}
+            }
+            if (prefetched.isNotEmpty()) {
+                _state.update { curr ->
+                    var c = curr.folderCache
+                    for ((path, itemsList) in prefetched) {
+                        if (!c.containsKey(path)) {
+                            c = c.put(path, itemsList)
+                        }
+                    }
+                    if (c === curr.folderCache) curr else curr.copy(folderCache = c)
+                }
             }
         }
     }
@@ -857,9 +887,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 com.filo.filemanager.ui.TabSwitchLatencyTracker.onDataFetchEnd(location, fetched.size, durationMs)
 
                 val newFiles = filtered.toImmutableList()
+                val rootPath = Environment.getExternalStorageDirectory().absolutePath
+                folderCacheSort[location] = st.sortPreference
+                if (location == "home") {
+                    folderCacheSort[rootPath] = st.sortPreference
+                }
+                val currentSnapshot = _state.value
+                val existingCache = currentSnapshot.folderCache[location]
+                val isCacheIdentical = existingCache != null &&
+                    existingCache.size == newFiles.size &&
+                    existingCache == newFiles
+                val isListIdentical = !currentSnapshot.isLoading &&
+                    currentSnapshot.location == location &&
+                    currentSnapshot.files.size == newFiles.size &&
+                    currentSnapshot.files == newFiles
+
+                if (isListIdentical && (currentSnapshot.query.isNotBlank() || isCacheIdentical)) {
+                    if (location.startsWith("/") && currentSnapshot.query.isEmpty()) {
+                        prefetchSubfolders(filtered)
+                    }
+                    return@launch
+                }
+
                 _state.update {
-                    if (it.query.isNotBlank()) return@update it
-                    val rootPath = Environment.getExternalStorageDirectory().absolutePath
+                    if (it.location != location || it.query.isNotBlank()) return@update it
                     val newCache = if (it.query.isEmpty()) {
                         var c = it.folderCache.put(location, newFiles)
                         if (location == "home") {
@@ -867,7 +918,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         c
                     } else it.folderCache
-                    val effectiveFiles = if (it.files == newFiles) it.files else newFiles
+                    val effectiveFiles = if (isListIdentical) it.files else newFiles
                     it.copy(isLoading = false, files = effectiveFiles, folderCache = newCache)
                 }
 
@@ -1203,6 +1254,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (locationChanged) {
             searchJob?.cancel()
         }
+        val (effectiveSort, isFolderOverride) = sortPrefsStore.getEffectiveSort(effectiveLocation)
+        val sortedCached = if (cachedFiles.isNotEmpty()) {
+            if (folderCacheSort[effectiveLocation] == effectiveSort || cachedFiles.size > 150) {
+                cachedFiles
+            } else {
+                val res = sortFileItems(cachedFiles, effectiveSort).toImmutableList()
+                folderCacheSort[effectiveLocation] = effectiveSort
+                res
+            }
+        } else {
+            cachedFiles
+        }
         _state.update {
             it.copy(
                 location = effectiveLocation,
@@ -1210,9 +1273,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 driveFolderStack = newStack,
                 query = if (locationChanged) "" else it.query,
                 isLoading = cachedFiles.isEmpty(),
-                files = if (cachedFiles.isNotEmpty()) cachedFiles else if (effectiveLocation.startsWith("category/")) persistentListOf() else it.files,
+                files = if (sortedCached.isNotEmpty()) sortedCached else if (effectiveLocation.startsWith("category/")) persistentListOf() else it.files,
                 lastBrowseLocation = newBrowseLoc,
                 filter = resetFilter,
+                sortMode = effectiveSort.toLegacySortMode(),
+                sortPreference = effectiveSort,
+                isFolderSortOverride = isFolderOverride,
                 errorMessage = null,
                 storageStates = updatedStorageStates,
                 sdCardPath = it.sdCardPath ?: realSd,
@@ -1238,13 +1304,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (stack.isNotEmpty()) {
             val (prevLocation, prevName) = stack.last()
             val cachedFiles = _state.value.folderCache[prevLocation] ?: kotlinx.collections.immutable.persistentListOf()
+            val (effectiveSort, isFolderOverride) = sortPrefsStore.getEffectiveSort(prevLocation)
+            val sortedCached = if (cachedFiles.isNotEmpty()) {
+                if (folderCacheSort[prevLocation] == effectiveSort || cachedFiles.size > 150) cachedFiles
+                else sortFileItems(cachedFiles, effectiveSort).toImmutableList().also { folderCacheSort[prevLocation] = effectiveSort }
+            } else cachedFiles
             _state.update {
                 it.copy(
                     location = prevLocation,
                     currentFolderName = prevName,
                     driveFolderStack = stack.dropLast(1),
                     isLoading = cachedFiles.isEmpty(),
-                    files = cachedFiles,
+                    files = sortedCached,
+                    sortMode = effectiveSort.toLegacySortMode(),
+                    sortPreference = effectiveSort,
+                    isFolderSortOverride = isFolderOverride,
                     selectedFiles = persistentSetOf(),
                     isSelectionMode = false
                 )
@@ -1264,9 +1338,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 targetLocation = resolvedSd
             }
         }
-        val targetSort = navState?.sortMode ?: SortMode.ALPHABETICAL
         val targetFilter = navState?.filter ?: "all"
-        _state.update { it.copy(sortMode = targetSort, filter = targetFilter) }
+        _state.update { it.copy(filter = targetFilter) }
         setLocation(targetLocation)
     }
 
@@ -1320,10 +1393,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSortMode(mode: SortMode) {
-        val stId = getStorageIdForLocation(_state.value.location, _state.value.sdCardPath)
-        val existing = _state.value.storageStates[stId] ?: StorageNavState(lastLocation = _state.value.location, sortMode = mode, filter = _state.value.filter)
-        val updatedStates = _state.value.storageStates.put(stId, existing.copy(sortMode = mode))
-        _state.update { it.copy(sortMode = mode, storageStates = updatedStates) }
+        val pref = SortPreference.fromLegacySortMode(mode)
+        setSortPreference(pref.field, pref.direction, SortScope.THIS_FOLDER)
+    }
+
+    fun setSortPreference(field: SortField, direction: SortDirection, scope: SortScope) {
+        val pref = SortPreference(field, direction)
+        val currentLoc = _state.value.location
+        val stId = getStorageIdForLocation(currentLoc, _state.value.sdCardPath)
+        val existing = _state.value.storageStates[stId] ?: StorageNavState(
+            lastLocation = currentLoc,
+            sortMode = pref.toLegacySortMode(),
+            filter = _state.value.filter
+        )
+
+        when (scope) {
+            SortScope.THIS_FOLDER -> {
+                sortPrefsStore.setFolderOverride(currentLoc, pref)
+                val updatedStates = _state.value.storageStates.put(stId, existing.copy(sortMode = pref.toLegacySortMode()))
+                _state.update {
+                    it.copy(
+                        sortMode = pref.toLegacySortMode(),
+                        sortPreference = pref,
+                        isFolderSortOverride = true,
+                        storageStates = updatedStates,
+                        folderCache = it.folderCache.remove(currentLoc)
+                    )
+                }
+            }
+            SortScope.GLOBAL -> {
+                sortPrefsStore.setGlobalSort(pref)
+                val (effectiveNow, stillOverride) = sortPrefsStore.getEffectiveSort(currentLoc)
+                val updatedStates = _state.value.storageStates.put(stId, existing.copy(sortMode = effectiveNow.toLegacySortMode()))
+                _state.update {
+                    it.copy(
+                        globalSortPreference = pref,
+                        sortMode = effectiveNow.toLegacySortMode(),
+                        sortPreference = effectiveNow,
+                        isFolderSortOverride = stillOverride,
+                        storageStates = updatedStates,
+                        folderCache = persistentMapOf()
+                    )
+                }
+            }
+        }
+        updateFilteredFiles()
+    }
+
+    fun clearFolderSortOverride() {
+        val currentLoc = _state.value.location
+        sortPrefsStore.clearFolderOverride(currentLoc)
+        val globalPref = sortPrefsStore.getGlobalSort()
+        val stId = getStorageIdForLocation(currentLoc, _state.value.sdCardPath)
+        val existing = _state.value.storageStates[stId] ?: StorageNavState(
+            lastLocation = currentLoc,
+            sortMode = globalPref.toLegacySortMode(),
+            filter = _state.value.filter
+        )
+        val updatedStates = _state.value.storageStates.put(stId, existing.copy(sortMode = globalPref.toLegacySortMode()))
+        _state.update {
+            it.copy(
+                sortMode = globalPref.toLegacySortMode(),
+                sortPreference = globalPref,
+                globalSortPreference = globalPref,
+                isFolderSortOverride = false,
+                storageStates = updatedStates,
+                folderCache = it.folderCache.remove(currentLoc)
+            )
+        }
         updateFilteredFiles()
     }
 
@@ -1394,7 +1531,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun applyFiltersAndSort(raw: List<FileItem>, st: AppState): List<FileItem> {
         val cleanQuery = st.query.trim()
-        return raw.filter {
+        val filtered = raw.filter {
             val hiddenMatch = st.showHiddenFiles || !it.isHidden
             val filterMatch = st.location == "home" || st.location.startsWith("category/") || st.filter == "all" || 
                 (st.filter == "music" && it.type == "audio") ||
@@ -1403,13 +1540,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 (st.filter == "doc" && it.kind == "doc")
             val searchMatch = cleanQuery.isEmpty() || it.name.contains(cleanQuery, ignoreCase = true)
             hiddenMatch && filterMatch && searchMatch
-        }.sortedWith(
-            when (st.sortMode) {
-                SortMode.ALPHABETICAL -> compareBy<FileItem> { it.type != "folder" }.thenBy { it.name.lowercase() }
-                SortMode.DATE -> compareBy<FileItem> { it.type != "folder" }.thenByDescending { it.lastModified }
-                SortMode.SIZE -> compareBy<FileItem> { it.type != "folder" }.thenByDescending { it.sizeBytes }
-            }
-        )
+        }
+        return sortFileItems(filtered, st.sortPreference)
     }
 
     fun toggleSelection(fileId: Int) {

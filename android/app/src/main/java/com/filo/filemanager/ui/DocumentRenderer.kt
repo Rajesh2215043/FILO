@@ -11,6 +11,8 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -23,6 +25,15 @@ sealed class DocumentSource {
     data class Txt(val file: File) : DocumentSource()
     data class Markdown(val file: File) : DocumentSource()
 }
+
+data class PdfCharBox(
+    val text: String,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val isWhitespaceOnly: Boolean = false
+)
 
 interface DocumentRenderer : AutoCloseable {
     val pageCount: Int
@@ -39,12 +50,15 @@ class NativePdfRenderer(
 ) : DocumentRenderer {
 
     private val lock = Any()
+    private val pdfBoxLock = Any()
     private var fileDescriptor: ParcelFileDescriptor? = null
     private var pdfRenderer: PdfRenderer? = null
     private var decryptedTempFile: File? = null
+    private var unlockedPassword: String? = null
     private var closed = false
 
     private val aspectRatioCache = ConcurrentHashMap<Int, Float>()
+    private val textBoxesCache = ConcurrentHashMap<Int, List<PdfCharBox>>()
 
     override var isPasswordProtected: Boolean = false
         private set
@@ -64,6 +78,7 @@ class NativePdfRenderer(
                 pdfRenderer = null
                 fileDescriptor = null
                 aspectRatioCache.clear()
+                textBoxesCache.clear()
 
                 val pfd = ParcelFileDescriptor.open(targetFile, ParcelFileDescriptor.MODE_READ_ONLY)
                 val renderer = PdfRenderer(pfd)
@@ -98,6 +113,7 @@ class NativePdfRenderer(
                 synchronized(lock) {
                     decryptedTempFile?.delete()
                     decryptedTempFile = tempFile
+                    unlockedPassword = password
                 }
                 openFile(tempFile)
                 if (pdfRenderer == null) {
@@ -105,6 +121,151 @@ class NativePdfRenderer(
                 }
             } finally {
                 doc.close()
+            }
+        }
+    }
+
+    private fun loadPdfBoxDocument(): PDDocument? {
+        val temp = synchronized(lock) { decryptedTempFile }
+        val pwd = synchronized(lock) { unlockedPassword }
+        return try {
+            when {
+                temp != null && temp.exists() -> PDDocument.load(temp)
+                pwd != null -> PDDocument.load(file, pwd)
+                else -> PDDocument.load(file)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun extractPageTextBoxes(pageIndex: Int): List<PdfCharBox> = withContext(Dispatchers.IO) {
+        textBoxesCache[pageIndex]?.let { return@withContext it }
+        if (closed) return@withContext emptyList()
+        val boxes = synchronized(pdfBoxLock) {
+            if (closed) return@synchronized emptyList()
+            val doc = loadPdfBoxDocument() ?: return@synchronized emptyList()
+            try {
+                if (pageIndex < 0 || pageIndex >= doc.numberOfPages) return@synchronized emptyList()
+                val collected = ArrayList<PdfCharBox>(256)
+                val stripper = object : PDFTextStripper() {
+                    private var lastVisualBox: PdfCharBox? = null
+
+                    override fun writeString(text: String, textPositions: List<TextPosition>) {
+                        for (tp in textPositions) {
+                            val pageW = tp.pageWidth.takeIf { it > 0f } ?: 1f
+                            val pageH = tp.pageHeight.takeIf { it > 0f } ?: 1f
+                            val h = tp.heightDir.coerceAtLeast(tp.fontSizeInPt * 0.6f).coerceAtLeast(1f)
+                            val left = (tp.xDirAdj / pageW).coerceIn(0f, 1f)
+                            val right = ((tp.xDirAdj + tp.widthDirAdj.coerceAtLeast(1f)) / pageW).coerceIn(left, 1f)
+                            val top = ((tp.yDirAdj - h * 1.05f) / pageH).coerceIn(0f, 1f)
+                            val bottom = ((tp.yDirAdj + h * 0.28f) / pageH).coerceIn(top, 1f)
+                            val ch = tp.unicode ?: ""
+                            if (ch.isNotEmpty()) {
+                                val box = PdfCharBox(
+                                    text = ch,
+                                    left = left,
+                                    top = top,
+                                    right = right,
+                                    bottom = bottom,
+                                    isWhitespaceOnly = ch.isBlank()
+                                )
+                                collected.add(box)
+                                lastVisualBox = box
+                            }
+                        }
+                    }
+
+                    override fun writeWordSeparator() {
+                        val prev = lastVisualBox
+                        if (prev != null && collected.lastOrNull()?.isWhitespaceOnly != true) {
+                            collected.add(
+                                PdfCharBox(
+                                    text = " ",
+                                    left = prev.right,
+                                    top = prev.top,
+                                    right = prev.right,
+                                    bottom = prev.bottom,
+                                    isWhitespaceOnly = true
+                                )
+                            )
+                        }
+                    }
+
+                    override fun writeLineSeparator() {
+                        val prev = lastVisualBox
+                        if (prev != null && collected.lastOrNull()?.text != "\n") {
+                            collected.add(
+                                PdfCharBox(
+                                    text = "\n",
+                                    left = prev.right,
+                                    top = prev.top,
+                                    right = prev.right,
+                                    bottom = prev.bottom,
+                                    isWhitespaceOnly = true
+                                )
+                            )
+                        }
+                    }
+                }
+                stripper.sortByPosition = true
+                stripper.startPage = pageIndex + 1
+                stripper.endPage = pageIndex + 1
+                stripper.getText(doc)
+                collected
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                try { doc.close() } catch (_: Exception) {}
+            }
+        }
+        textBoxesCache[pageIndex] = boxes
+        boxes
+    }
+
+    suspend fun extractTextForPages(pageIndices: List<Int>): String = withContext(Dispatchers.IO) {
+        if (closed || pageIndices.isEmpty()) return@withContext ""
+        synchronized(pdfBoxLock) {
+            if (closed) return@synchronized ""
+            val doc = loadPdfBoxDocument() ?: return@synchronized ""
+            try {
+                val total = doc.numberOfPages
+                val validPages = pageIndices.filter { it in 0 until total }.distinct().sorted()
+                if (validPages.isEmpty()) return@synchronized ""
+
+                val sb = StringBuilder()
+                val stripper = PDFTextStripper().apply {
+                    sortByPosition = true
+                }
+
+                // Group contiguous page ranges for cleaner PDFBox extraction
+                var rangeStart = validPages.first()
+                var rangeEnd = rangeStart
+                fun flushRange(s: Int, e: Int) {
+                    stripper.startPage = s + 1
+                    stripper.endPage = e + 1
+                    val chunk = stripper.getText(doc)
+                    if (chunk.isNotBlank()) {
+                        if (sb.isNotEmpty()) sb.append("\n\n")
+                        sb.append(chunk.trimEnd())
+                    }
+                }
+                for (i in 1 until validPages.size) {
+                    val p = validPages[i]
+                    if (p == rangeEnd + 1) {
+                        rangeEnd = p
+                    } else {
+                        flushRange(rangeStart, rangeEnd)
+                        rangeStart = p
+                        rangeEnd = p
+                    }
+                }
+                flushRange(rangeStart, rangeEnd)
+                sb.toString()
+            } catch (_: Exception) {
+                ""
+            } finally {
+                try { doc.close() } catch (_: Exception) {}
             }
         }
     }
@@ -173,6 +334,9 @@ class NativePdfRenderer(
             try { fileDescriptor?.close() } catch (_: Exception) {}
             pdfRenderer = null
             fileDescriptor = null
+            unlockedPassword = null
+            textBoxesCache.clear()
+            aspectRatioCache.clear()
             try { decryptedTempFile?.delete() } catch (_: Exception) {}
             decryptedTempFile = null
         }
