@@ -3159,8 +3159,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             com.filo.filemanager.cast.CastMediaHttpServer.ensureStarted(getApplication())
-            val isRemote = activeAudioPlayer?.deviceInfo?.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE ||
-                com.filo.filemanager.cast.FiloCastManager.castState.value.isConnected
+            val isRemote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                activeAudioPlayer?.deviceInfo?.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE
+            } || com.filo.filemanager.cast.FiloCastManager.castState.value.isConnected
             val mediaItem = com.filo.filemanager.cast.FiloCastManager.buildCastAwareMediaItem(
                 context = getApplication(),
                 path = file.path,
