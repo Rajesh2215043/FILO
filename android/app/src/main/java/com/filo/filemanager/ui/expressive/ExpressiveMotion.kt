@@ -15,14 +15,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 
-import com.filo.filemanager.MotionSpeed
-
 /**
  * Computed once at app root ([SiftTheme]) so individual rows & chips never
  * perform Binder/IPC calls into Settings.Global during scroll/recomposition.
  */
 val LocalReducedMotion = staticCompositionLocalOf { false }
-val LocalMotionSpeed = staticCompositionLocalOf { MotionSpeed.EXPRESSIVE }
 
 fun computeReducedMotion(context: Context): Boolean {
     return try {
@@ -44,6 +41,7 @@ object ExpressiveMotion {
     val EmphasizedEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+    val SmoothEasing: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
     val SpringSpec: SpringSpec<Float> = spring(
         dampingRatio = 0.82f,
@@ -66,73 +64,88 @@ object ExpressiveMotion {
     )
 
     val IntSizeSpringSpec: SpringSpec<IntSize> = spring(
-        dampingRatio = 0.86f,
-        stiffness = 460f
+        dampingRatio = 0.88f,
+        stiffness = 440f
     )
 
     val FastTween: TweenSpec<Float> = tween(
-        durationMillis = 180,
-        easing = EmphasizedEasing
+        durationMillis = 200,
+        easing = SmoothEasing
     )
 
     val FastDpTween: TweenSpec<Dp> = tween(
-        durationMillis = 180,
+        durationMillis = 210,
         easing = EmphasizedEasing
     )
 
     val IntOffsetFastTween: TweenSpec<IntOffset> = tween(
-        durationMillis = 200,
-        easing = EmphasizedEasing
+        durationMillis = 220,
+        easing = SmoothEasing
     )
 
     val IntOffsetExitTween: TweenSpec<IntOffset> = tween(
-        durationMillis = 170,
+        durationMillis = 195,
         easing = EmphasizedEasing
     )
 
     val IntSizeFastTween: TweenSpec<IntSize> = tween(
-        durationMillis = 190,
+        durationMillis = 220,
         easing = EmphasizedEasing
     )
 
     val IntSizeExitTween: TweenSpec<IntSize> = tween(
-        durationMillis = 160,
+        durationMillis = 190,
+        easing = EmphasizedEasing
+    )
+
+    val ExpandSizeTween: TweenSpec<IntSize> = tween(
+        durationMillis = 220,
+        easing = EmphasizedEasing
+    )
+
+    val ExpandFadeIn: TweenSpec<Float> = tween(
+        durationMillis = 200,
+        easing = SmoothEasing
+    )
+
+    val CollapseFadeOut: TweenSpec<Float> = tween(
+        durationMillis = 175,
         easing = EmphasizedEasing
     )
 
     val FadeTween: TweenSpec<Float> = tween(
-        durationMillis = 150,
-        easing = LinearEasing
+        durationMillis = 180,
+        easing = SmoothEasing
     )
 
     val ExitTween: TweenSpec<Float> = tween(
-        durationMillis = 150,
-        easing = EmphasizedEasing
-    )
-
-    val ColorTween: TweenSpec<Color> = tween(
         durationMillis = 180,
         easing = EmphasizedEasing
     )
 
-    fun folderEnterSpec(snappy: Boolean): TweenSpec<IntOffset> = tween(
-        durationMillis = if (snappy) 160 else 220,
-        easing = EmphasizedDecelerate
-    )
-
-    fun folderExitSpec(snappy: Boolean): TweenSpec<IntOffset> = tween(
-        durationMillis = if (snappy) 140 else 200,
+    val ColorTween: TweenSpec<Color> = tween(
+        durationMillis = 220,
         easing = EmphasizedEasing
     )
 
-    fun folderFadeInSpec(snappy: Boolean): TweenSpec<Float> = tween(
-        durationMillis = if (snappy) 130 else 180,
-        easing = EmphasizedDecelerate
+    fun folderEnterSpec(): TweenSpec<IntOffset> = tween(
+        durationMillis = 230,
+        easing = SmoothEasing
     )
 
-    fun folderFadeOutSpec(snappy: Boolean): TweenSpec<Float> = tween(
-        durationMillis = if (snappy) 100 else 130,
-        easing = LinearEasing
+    fun folderExitSpec(): TweenSpec<IntOffset> = tween(
+        durationMillis = 200,
+        easing = EmphasizedEasing
+    )
+
+    fun folderFadeInSpec(): TweenSpec<Float> = tween(
+        durationMillis = 210,
+        easing = SmoothEasing
+    )
+
+    fun folderFadeOutSpec(): TweenSpec<Float> = tween(
+        durationMillis = 185,
+        easing = EmphasizedEasing
     )
 
     @Composable

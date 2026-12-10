@@ -1,11 +1,14 @@
 package com.filo.filemanager.ui
 
 import android.graphics.BitmapFactory
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,7 +87,7 @@ fun MiniMusicPlayer(
     var isExpanded by remember { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduced) snap() else tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (reduced) snap() else tween(220, easing = ExpressiveMotion.EmphasizedEasing),
         label = "mini_player_chevron"
     )
 
@@ -125,10 +128,6 @@ fun MiniMusicPlayer(
                 width = 1.dp,
                 color = colors.line.copy(alpha = colors.lineAlpha),
                 shape = sheetShape
-            )
-            .then(
-                if (reduced) Modifier
-                else Modifier.animateContentSize(animationSpec = ExpressiveMotion.IntSizeSpringSpec)
             )
     ) {
         // Centered Orion Grab Handle
@@ -315,7 +314,17 @@ fun MiniMusicPlayer(
         }
 
         // Integrated Slim Progress Line (visible in collapsed state)
-        if (!isExpanded) {
+        AnimatedVisibility(
+            visible = !isExpanded,
+            enter = if (reduced) fadeIn(snap()) else (
+                expandVertically(tween(200, easing = ExpressiveMotion.EmphasizedEasing)) +
+                    fadeIn(tween(180, easing = ExpressiveMotion.SmoothEasing))
+            ),
+            exit = if (reduced) fadeOut(snap()) else (
+                shrinkVertically(tween(180, easing = ExpressiveMotion.EmphasizedEasing)) +
+                    fadeOut(tween(150, easing = ExpressiveMotion.EmphasizedEasing))
+            )
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -332,7 +341,17 @@ fun MiniMusicPlayer(
         }
 
         // Expanded Action Sheet Content
-        if (isExpanded) {
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = if (reduced) fadeIn(snap()) else (
+                expandVertically(ExpressiveMotion.ExpandSizeTween) +
+                    fadeIn(ExpressiveMotion.ExpandFadeIn)
+            ),
+            exit = if (reduced) fadeOut(snap()) else (
+                shrinkVertically(ExpressiveMotion.ExpandSizeTween) +
+                    fadeOut(ExpressiveMotion.CollapseFadeOut)
+            )
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

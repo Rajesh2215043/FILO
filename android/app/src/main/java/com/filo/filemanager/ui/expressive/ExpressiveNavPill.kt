@@ -200,6 +200,12 @@ private fun ExpressiveNavTabItem(
         ExpressiveTab.SEND -> stringResource(R.string.nav_send)
     }
 
+    val tabPadding by animateDpAsState(
+        targetValue = if (isActive && showLabels) 14.dp else 16.dp,
+        animationSpec = if (reduced) snap() else ExpressiveMotion.FastDpTween,
+        label = "tab_h_padding"
+    )
+
     Box(
         modifier = Modifier
             .height(46.dp)
@@ -210,7 +216,7 @@ private fun ExpressiveNavTabItem(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = if (isActive && showLabels) 14.dp else 16.dp),
+            .padding(horizontal = tabPadding),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -226,12 +232,18 @@ private fun ExpressiveNavTabItem(
             AnimatedVisibility(
                 visible = isActive && showLabels,
                 enter = if (reduced) fadeIn(snap()) else (
-                    fadeIn(animationSpec = tween(180, easing = ExpressiveMotion.EmphasizedEasing)) +
-                    expandHorizontally(animationSpec = tween(220, easing = ExpressiveMotion.EmphasizedEasing))
+                    fadeIn(animationSpec = tween(210, easing = ExpressiveMotion.SmoothEasing)) +
+                    expandHorizontally(
+                        animationSpec = tween(220, easing = ExpressiveMotion.EmphasizedEasing),
+                        expandFrom = Alignment.Start
+                    )
                 ),
                 exit = if (reduced) fadeOut(snap()) else (
-                    fadeOut(animationSpec = tween(120, easing = LinearEasing)) +
-                    shrinkHorizontally(animationSpec = tween(180, easing = ExpressiveMotion.EmphasizedEasing))
+                    fadeOut(animationSpec = tween(185, easing = ExpressiveMotion.EmphasizedEasing)) +
+                    shrinkHorizontally(
+                        animationSpec = tween(210, easing = ExpressiveMotion.EmphasizedEasing),
+                        shrinkTowards = Alignment.Start
+                    )
                 )
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

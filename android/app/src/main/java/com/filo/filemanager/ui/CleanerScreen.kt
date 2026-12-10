@@ -258,7 +258,7 @@ private fun OrionStorageOverview(
             StorageBreakdownItem("Images", data.images.totalSizeBytes, ExpressiveColors.categorySemantic("image"), Icons.Outlined.Image, "image"),
             StorageBreakdownItem("Videos", data.videos.totalSizeBytes, ExpressiveColors.categorySemantic("video"), Icons.Outlined.VideoFile, "video"),
             StorageBreakdownItem("Audio", data.audio.totalSizeBytes, ExpressiveColors.categorySemantic("audio"), Icons.Outlined.AudioFile, "audio"),
-            StorageBreakdownItem("Apps", data.apps.totalSizeBytes, ExpressiveColors.categorySemantic("apk"), Icons.Outlined.Apps, "apk"),
+            StorageBreakdownItem("APKs", data.apps.totalSizeBytes, ExpressiveColors.categorySemantic("apk"), Icons.Outlined.InstallMobile, "apk"),
             StorageBreakdownItem("Archives", data.archives.totalSizeBytes, ExpressiveColors.categorySemantic("archive"), Icons.Outlined.Archive, "archive"),
             StorageBreakdownItem("Downloads", data.downloads.totalSizeBytes, ExpressiveColors.categorySemantic("download"), Icons.Outlined.Download, "download"),
             StorageBreakdownItem("Large files", data.large.totalSizeBytes, ExpressiveColors.OrionAmber, Icons.AutoMirrored.Outlined.InsertDriveFile, "large"),

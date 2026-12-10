@@ -3,8 +3,6 @@ package com.filo.filemanager.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -118,15 +116,15 @@ fun UnifiedBottomPill(
             val contentTransform = if (reduced) {
                 fadeIn(snap()) togetherWith fadeOut(snap())
             } else {
-                (fadeIn(ExpressiveMotion.FastTween) +
+                (fadeIn(ExpressiveMotion.ExpandFadeIn) +
                     scaleIn(initialScale = 0.96f, animationSpec = ExpressiveMotion.SpringSpec))
                     .togetherWith(
-                        fadeOut(ExpressiveMotion.FadeTween) +
+                        fadeOut(ExpressiveMotion.CollapseFadeOut) +
                             scaleOut(targetScale = 0.96f, animationSpec = ExpressiveMotion.FastTween)
                     )
             }
             contentTransform using SizeTransform(clip = false) { _, _ ->
-                if (reduced) snap() else ExpressiveMotion.IntSizeSpringSpec
+                if (reduced) snap() else ExpressiveMotion.ExpandSizeTween
             }
         },
         contentAlignment = Alignment.BottomCenter,
@@ -170,12 +168,12 @@ fun OrganisePendingPill(
 
     val cornerRadius by animateDpAsState(
         targetValue = if (filesExpanded) 26.dp else 32.dp,
-        animationSpec = if (reduced) snap() else tween(180),
+        animationSpec = if (reduced) snap() else ExpressiveMotion.FastDpTween,
         label = "pill_corner"
     )
     val chevronRotation by animateFloatAsState(
         targetValue = if (filesExpanded) 180f else 0f,
-        animationSpec = if (reduced) snap() else tween(180),
+        animationSpec = if (reduced) snap() else tween(220, easing = ExpressiveMotion.EmphasizedEasing),
         label = "chevron_rot"
     )
     val shape = RoundedCornerShape(cornerRadius)
@@ -187,9 +185,18 @@ fun OrganisePendingPill(
             .clip(shape)
             .background(colors.container)
             .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 1.2f), shape)
-            .animateContentSize()
     ) {
-        if (filesExpanded) {
+        AnimatedVisibility(
+            visible = filesExpanded,
+            enter = if (reduced) fadeIn(snap()) else (
+                expandVertically(ExpressiveMotion.ExpandSizeTween) +
+                    fadeIn(ExpressiveMotion.ExpandFadeIn)
+            ),
+            exit = if (reduced) fadeOut(snap()) else (
+                shrinkVertically(ExpressiveMotion.ExpandSizeTween) +
+                    fadeOut(ExpressiveMotion.CollapseFadeOut)
+            )
+        ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -312,10 +319,16 @@ fun ClipboardArmedPill(
     val fileNames = state.clipboardPaths.map { it.substringAfterLast("/") }
     val isCut = state.clipboardAction == "cut"
 
+    val reduced = LocalReducedMotion.current
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (reduced) snap() else tween(220, easing = ExpressiveMotion.EmphasizedEasing),
         label = "clipboard_chevron_rot"
+    )
+    val bottomPadding by animateDpAsState(
+        targetValue = if (isExpanded) 16.dp else 10.dp,
+        animationSpec = if (reduced) snap() else ExpressiveMotion.FastDpTween,
+        label = "clipboard_bottom_pad"
     )
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
@@ -326,9 +339,8 @@ fun ClipboardArmedPill(
             .clip(sheetShape)
             .background(colors.container)
             .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), sheetShape)
-            .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing))
             .navigationBarsPadding()
-            .padding(top = 10.dp, bottom = if (isExpanded) 16.dp else 10.dp),
+            .padding(top = 10.dp, bottom = bottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -460,8 +472,14 @@ fun ClipboardArmedPill(
 
         AnimatedVisibility(
             visible = isExpanded,
-            enter = expandVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeIn(animationSpec = tween(180)),
-            exit = shrinkVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeOut(animationSpec = tween(150))
+            enter = if (reduced) fadeIn(snap()) else (
+                expandVertically(animationSpec = ExpressiveMotion.ExpandSizeTween) +
+                    fadeIn(animationSpec = ExpressiveMotion.ExpandFadeIn)
+            ),
+            exit = if (reduced) fadeOut(snap()) else (
+                shrinkVertically(animationSpec = ExpressiveMotion.ExpandSizeTween) +
+                    fadeOut(animationSpec = ExpressiveMotion.CollapseFadeOut)
+            )
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),

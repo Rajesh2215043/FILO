@@ -2,13 +2,16 @@ package com.filo.filemanager.ui.expressive
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -28,7 +31,7 @@ import com.filo.filemanager.ui.ExpressiveCircularLoader
 import com.filo.filemanager.ui.theme.LocalAppFont
 
 /**
- * Orion-styled bottom sheet for file/folder details and primary actions (Share / Rename / Hide / Delete).
+ * Orion-styled bottom sheet for file/folder details and primary actions (Share / Open With / Rename / Hide / Delete).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,7 +43,10 @@ fun FileInfoBottomSheet(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onToggleHide: () -> Unit = {},
-    onExport: (() -> Unit)? = null
+    onOpenWith: (() -> Unit)? = null,
+    onExport: (() -> Unit)? = null,
+    isPinned: Boolean = false,
+    onTogglePin: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = ExpressiveTheme.colors
@@ -120,46 +126,67 @@ fun FileInfoBottomSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Primary actions row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
             ) {
-                OrionActionTile(
-                    title = "Share",
-                    icon = Icons.Outlined.Share,
-                    accent = ExpressiveColors.OrionBlue,
-                    onClick = onShare
-                )
-                OrionActionTile(
-                    title = "Rename",
-                    icon = Icons.Outlined.Edit,
-                    accent = ExpressiveColors.OrionAmber,
-                    onClick = onRename
-                )
-                if (onExport != null) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     OrionActionTile(
-                        title = "Export",
-                        icon = Icons.Outlined.IosShare,
-                        accent = ExpressiveColors.OrionTeal,
-                        onClick = onExport
+                        title = "Share",
+                        icon = Icons.Outlined.Share,
+                        accent = ExpressiveColors.OrionBlue,
+                        onClick = onShare
+                    )
+                    if (file.type != "folder" && onOpenWith != null) {
+                        OrionActionTile(
+                            title = "Open With",
+                            icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                            accent = ExpressiveColors.OrionGreen,
+                            onClick = onOpenWith
+                        )
+                    }
+                    OrionActionTile(
+                        title = "Rename",
+                        icon = Icons.Outlined.Edit,
+                        accent = ExpressiveColors.OrionAmber,
+                        onClick = onRename
+                    )
+                    if (onTogglePin != null) {
+                        OrionActionTile(
+                            title = if (isPinned) "Unpin" else "Pin",
+                            icon = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            accent = ExpressiveColors.OrionAmber,
+                            onClick = onTogglePin
+                        )
+                    }
+                    if (onExport != null) {
+                        OrionActionTile(
+                            title = "Export",
+                            icon = Icons.Outlined.IosShare,
+                            accent = ExpressiveColors.OrionTeal,
+                            onClick = onExport
+                        )
+                    }
+                    val isHidden = file.name.startsWith(".")
+                    OrionActionTile(
+                        title = if (isHidden) "Unhide" else "Hide",
+                        icon = if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                        accent = ExpressiveColors.OrionPurple,
+                        onClick = onToggleHide
+                    )
+                    OrionActionTile(
+                        title = "Delete",
+                        icon = Icons.Outlined.Delete,
+                        accent = ExpressiveColors.OrionRose,
+                        onClick = onDelete
                     )
                 }
-                val isHidden = file.name.startsWith(".")
-                OrionActionTile(
-                    title = if (isHidden) "Unhide" else "Hide",
-                    icon = if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                    accent = ExpressiveColors.OrionPurple,
-                    onClick = onToggleHide
-                )
-                OrionActionTile(
-                    title = "Delete",
-                    icon = Icons.Outlined.Delete,
-                    accent = ExpressiveColors.OrionRose,
-                    onClick = onDelete
-                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -283,12 +310,13 @@ private fun OrionActionTile(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .widthIn(min = 58.dp)
             .orionSpringClick(RoundedCornerShape(18.dp), onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 7.dp, vertical = 6.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(46.dp)
                 .clip(OrionShapes.Cookie6Shape)
                 .background(tonalBg),
             contentAlignment = Alignment.Center
@@ -297,16 +325,17 @@ private fun OrionActionTile(
                 imageVector = icon,
                 contentDescription = title,
                 tint = tonalFg,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = title,
-            fontSize = 12.5.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             fontFamily = LocalAppFont.current,
-            color = colors.text
+            color = colors.text,
+            maxLines = 1
         )
     }
 }

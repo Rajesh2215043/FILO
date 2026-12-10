@@ -169,7 +169,6 @@ fun Modifier.orionSpringClick(
     onClick: () -> Unit
 ): Modifier {
     val reduced = LocalReducedMotion.current
-    val speed = LocalMotionSpeed.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scaleState = if (reduced) {
@@ -177,11 +176,7 @@ fun Modifier.orionSpringClick(
     } else {
         animateFloatAsState(
             targetValue = if (pressed) pressedScale else 1f,
-            animationSpec = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) {
-                androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 750f)
-            } else {
-                ExpressiveMotion.SpringSpec
-            },
+            animationSpec = ExpressiveMotion.SpringSpec,
             label = "orion_press"
         )
     }
@@ -205,21 +200,17 @@ fun Modifier.orionSpringClick(
 @Composable
 fun Modifier.orionReveal(index: Int = 0): Modifier {
     if (index > 7 || LocalReducedMotion.current) return this
-    val speed = LocalMotionSpeed.current
     var done by rememberSaveable { mutableStateOf(false) }
     if (done) return this
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         if (index > 0) {
-            val stepMs = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) 8L else 16L
-            kotlinx.coroutines.delay((index * stepMs).coerceAtMost(96L))
+            kotlinx.coroutines.delay((index * 14L).coerceAtMost(84L))
         }
-        val spec = if (speed == com.filo.filemanager.MotionSpeed.SNAPPY) {
-            androidx.compose.animation.core.spring<Float>(dampingRatio = 0.88f, stiffness = 780f)
-        } else {
-            androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 560f)
-        }
-        p.animateTo(1f, spec)
+        p.animateTo(
+            1f,
+            androidx.compose.animation.core.tween(180, easing = ExpressiveMotion.EmphasizedDecelerate)
+        )
         done = true
     }
     return graphicsLayer {

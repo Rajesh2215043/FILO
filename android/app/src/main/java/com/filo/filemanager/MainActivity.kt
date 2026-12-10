@@ -245,6 +245,15 @@ class MainActivity : FragmentActivity() {
                         is AppAction.CreateFolder -> viewModel.createFolder(action.name)
                         is AppAction.CreateFile -> viewModel.createFile(action.name)
                         is AppAction.TogglePin -> viewModel.togglePin(action.path)
+                        is AppAction.ToggleHomeShortcut -> viewModel.toggleHomeShortcut(
+                            path = action.path,
+                            name = action.name,
+                            kind = action.kind,
+                            isFolder = action.isFolder,
+                            subtitle = action.subtitle
+                        )
+                        is AppAction.RemoveHomeShortcut -> viewModel.removeHomeShortcut(action.path)
+                        is AppAction.OpenHomeShortcut -> viewModel.openHomeShortcut(action.shortcut)
                         is AppAction.RenameFile -> viewModel.renameFile(action.path, action.newName)
                         is AppAction.BatchRenameFiles -> viewModel.batchRenameFiles(action.baseName, action.extension, action.padding, action.startNumber, action.isPrefix, action.style)
                         is AppAction.DeleteSelectedFiles -> viewModel.deleteSelectedFiles()
@@ -305,6 +314,7 @@ class MainActivity : FragmentActivity() {
                         is AppAction.SftpAction -> viewModel.handleSftpAction(action)
                         is AppAction.WebDavAction -> viewModel.handleWebDavAction(action)
                         is AppAction.Reload -> viewModel.reload()
+                        is AppAction.Refresh -> viewModel.refreshCurrentScreen()
                         is AppAction.SelectNavTab -> viewModel.selectNavTab(action.tab)
                         is AppAction.SetErrorMessage -> viewModel.setErrorMessage(action.message)
                         is AppAction.LoadFileDetails -> {
@@ -338,7 +348,6 @@ class MainActivity : FragmentActivity() {
                         is AppAction.SetListMode -> viewModel.setListMode(action.isList)
                         is AppAction.SetCardSurfaceStyle -> viewModel.setCardSurfaceStyle(action.style)
                         is AppAction.SetBackgroundStyle -> viewModel.setBackgroundStyle(action.style)
-                        is AppAction.SetMotionSpeed -> viewModel.setMotionSpeed(action.speed)
                         is AppAction.SetListDensity -> viewModel.setListDensity(action.density)
                         is AppAction.SetShowNavLabels -> viewModel.setShowNavLabels(action.show)
                         is AppAction.SetShowFileExtensions -> viewModel.setShowFileExtensions(action.show)
@@ -363,6 +372,11 @@ class MainActivity : FragmentActivity() {
                         is AppAction.ConfirmOrganiseDownloads -> viewModel.confirmOrganiseDownloads()
                         is AppAction.CancelOrganiseDownloads -> viewModel.cancelOrganiseDownloads()
                         is AppAction.SetViewerPreference -> viewModel.setViewerPreference(action.category, action.preference)
+                        is AppAction.RefreshInstalledApps -> viewModel.loadInstalledApps(forceRefresh = true)
+                        is AppAction.BackupInstalledApp -> viewModel.backupInstalledApp(action.app, action.destDirPath)
+                        is AppAction.BackupInstalledAppToSaf -> viewModel.backupInstalledAppToSaf(action.app, action.treeUri)
+                        is AppAction.ShareInstalledApp -> viewModel.shareInstalledApp(action.app, action.onReady)
+                        is AppAction.SilentUninstallApp -> viewModel.silentUninstallApp(action.packageName, action.appName)
                         is AppAction.RequestAuth -> viewModel.requestAuth(action.reason, action.path, action.fileId, action.folderName)
                         is AppAction.CancelAuth -> viewModel.cancelAuth()
                         is AppAction.AuthSuccess -> viewModel.authSuccess(action.reason, action.path, action.fileId, action.folderName, action.password)

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -34,6 +35,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -42,11 +44,13 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +103,7 @@ private data class BrowseFolderSnapshot(
  * - HorizontalPager across Internal / SD / Cloud / ConnectPrompt
  * - Segmented list rows & 24dp media/folder grid cards with contentType + key
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpressiveBrowseScreen(
     state: AppState,
@@ -325,12 +330,78 @@ fun ExpressiveBrowseScreen(
                     )
                 }
 
-                Text(
-                    text = "${state.files.size} items",
-                    fontFamily = LocalAppFont.current,
-                    fontSize = 12.sp,
-                    color = colors.muted
-                )
+                val isCurrentLocationPinned = remember(state.location, state.homeShortcuts) {
+                    state.homeShortcuts.any { it.path == state.location }
+                }
+                val currentPinLabel = remember(
+                    state.location,
+                    state.currentFolderName,
+                    isAtRoot,
+                    activeStorageItem
+                ) {
+                    when {
+                        isAtRoot -> activeStorageItem?.name ?: "Storage"
+                        !state.currentFolderName.isNullOrBlank() -> state.currentFolderName
+                        state.location.startsWith("/") -> File(state.location).name.ifBlank { activeStorageItem?.name ?: "Folder" }
+                        else -> state.location.substringAfterLast('/').substringAfterLast(':').ifBlank { activeStorageItem?.name ?: "Folder" }
+                    }
+                }
+                val currentPinSubtitle = remember(state.location, isAtRoot, activeStorageItem) {
+                    val storageLabel = activeStorageItem?.name ?: "Storage"
+                    if (isAtRoot) "Storage root" else storageLabel
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (isCurrentLocationPinned) colors.accent else colors.container)
+                            .then(
+                                if (!isCurrentLocationPinned) {
+                                    Modifier.border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape)
+                                } else Modifier
+                            )
+                            .clickable {
+                                onAction(
+                                    AppAction.ToggleHomeShortcut(
+                                        path = state.location,
+                                        name = currentPinLabel,
+                                        kind = if (com.filo.filemanager.isRemoteLocationPath(state.location)) "remote" else "folder",
+                                        isFolder = true,
+                                        subtitle = currentPinSubtitle
+                                    )
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrentLocationPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (isCurrentLocationPinned) "Unpin from Home" else "Pin to Home",
+                            tint = if (isCurrentLocationPinned) colors.ink else colors.accent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (isCurrentLocationPinned) "Pinned" else "Pin",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isCurrentLocationPinned) colors.ink else colors.text,
+                            maxLines = 1
+                        )
+                    }
+
+                    Text(
+                        text = "${state.files.size} items",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        color = colors.muted
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -421,8 +492,6 @@ fun ExpressiveBrowseScreen(
                 is BrowseStoragePage.Storage -> {
                     val isActivePage = page.item.id == currentStorageId
                     val isReducedMotion = LocalReducedMotion.current
-                    val motionSpeed = LocalMotionSpeed.current
-                    val isSnappy = motionSpeed == com.filo.filemanager.MotionSpeed.SNAPPY
                     val listDensity = LocalListDensity.current
                     val showExtensions = LocalShowFileExtensions.current
                     val iconShapeType = LocalIconShapeType.current
@@ -471,20 +540,25 @@ fun ExpressiveBrowseScreen(
                                     gridColumns = state.gridColumns,
                                     hasShizuku = state.hasShizuku
                                 )
-                            } else {
-                                // Keep the previous folder visible briefly so fast local folders (<180ms)
-                                // transition directly from old list -> new list without a blank or skeleton flash.
-                                kotlinx.coroutines.delay(180L)
+                            } else if (locationChanged) {
+                                val cached = state.folderCache[state.location]
                                 displayedSnapshot = BrowseFolderSnapshot(
                                     location = state.location,
-                                    files = kotlinx.collections.immutable.persistentListOf(),
-                                    showSkeleton = true,
+                                    files = cached ?: kotlinx.collections.immutable.persistentListOf(),
+                                    showSkeleton = false,
                                     errorMessage = null,
                                     query = state.query,
                                     isListMode = state.isListMode,
                                     gridColumns = state.gridColumns,
                                     hasShizuku = state.hasShizuku
                                 )
+                                if (cached == null) {
+                                    kotlinx.coroutines.delay(220L)
+                                    displayedSnapshot = displayedSnapshot.copy(showSkeleton = true)
+                                }
+                            } else if (!displayedSnapshot.showSkeleton) {
+                                kotlinx.coroutines.delay(220L)
+                                displayedSnapshot = displayedSnapshot.copy(showSkeleton = true)
                             }
                         }
 
@@ -493,8 +567,9 @@ fun ExpressiveBrowseScreen(
                             contentKey = { it.location },
                             transitionSpec = {
                                 if (isReducedMotion || initialState.location == targetState.location) {
-                                    fadeIn(animationSpec = if (isReducedMotion) snap() else tween(140))
-                                        .togetherWith(fadeOut(animationSpec = if (isReducedMotion) snap() else tween(100)))
+                                    (fadeIn(animationSpec = if (isReducedMotion) snap() else ExpressiveMotion.FadeTween))
+                                        .togetherWith(fadeOut(animationSpec = if (isReducedMotion) snap() else ExpressiveMotion.ExitTween))
+                                        .using(SizeTransform(clip = false))
                                 } else {
                                     val initialLoc = initialState.location
                                     val targetLoc = targetState.location
@@ -508,23 +583,24 @@ fun ExpressiveBrowseScreen(
                                         targetLoc.length != initialLoc.length -> targetLoc.length > initialLoc.length
                                         else -> true
                                     }
-                                    val enterOffsetSpec = ExpressiveMotion.folderEnterSpec(isSnappy)
-                                    val exitOffsetSpec = ExpressiveMotion.folderExitSpec(isSnappy)
-                                    val fadeInSpec = ExpressiveMotion.folderFadeInSpec(isSnappy)
-                                    val fadeOutSpec = ExpressiveMotion.folderFadeOutSpec(isSnappy)
-                                    if (isForward) {
+                                    val enterOffsetSpec = ExpressiveMotion.folderEnterSpec()
+                                    val exitOffsetSpec = ExpressiveMotion.folderExitSpec()
+                                    val fadeInSpec = ExpressiveMotion.folderFadeInSpec()
+                                    val fadeOutSpec = ExpressiveMotion.folderFadeOutSpec()
+                                    val transform = if (isForward) {
                                         (slideInHorizontally(animationSpec = enterOffsetSpec) { it / 5 } +
                                             fadeIn(animationSpec = fadeInSpec)).togetherWith(
-                                            slideOutHorizontally(animationSpec = exitOffsetSpec) { -it / 7 } +
+                                            slideOutHorizontally(animationSpec = exitOffsetSpec) { -it / 5 } +
                                                 fadeOut(animationSpec = fadeOutSpec)
                                         ).apply { targetContentZIndex = 1f }
                                     } else {
-                                        (slideInHorizontally(animationSpec = enterOffsetSpec) { -it / 7 } +
+                                        (slideInHorizontally(animationSpec = enterOffsetSpec) { -it / 5 } +
                                             fadeIn(animationSpec = fadeInSpec)).togetherWith(
                                             slideOutHorizontally(animationSpec = exitOffsetSpec) { it / 5 } +
                                                 fadeOut(animationSpec = fadeOutSpec)
                                         ).apply { targetContentZIndex = 0f }
                                     }
+                                    transform using SizeTransform(clip = false)
                                 }
                             },
                             label = "browse_folder_transition",
@@ -532,40 +608,64 @@ fun ExpressiveBrowseScreen(
                                 .fillMaxSize()
                                 .clipToBounds()
                         ) { snapshot ->
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            PullToRefreshBox(
+                                isRefreshing = state.isRefreshing,
+                                onRefresh = { onAction(AppAction.Refresh) },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
                                 if (snapshot.showSkeleton) {
                                     OrionListSkeleton(rows = 7)
                                 } else if (snapshot.errorMessage != null && snapshot.files.isEmpty()) {
-                                    StorageErrorCard(
-                                        message = snapshot.errorMessage,
-                                        onRetry = { onAction(AppAction.Reload) },
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState()),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        StorageErrorCard(
+                                            message = snapshot.errorMessage,
+                                            onRetry = { onAction(AppAction.Reload) },
+                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                        )
+                                    }
                                 } else if ((snapshot.location.contains("Android/data") || snapshot.location.contains("Android/obb")) && !snapshot.hasShizuku) {
-                                    ShizukuRestrictedAccessCard(
-                                        location = snapshot.location,
-                                        onAction = onAction,
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                    ) {
+                                        ShizukuRestrictedAccessCard(
+                                            location = snapshot.location,
+                                            onAction = onAction,
+                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                        )
+                                    }
                                 } else if (snapshot.files.isEmpty()) {
-                                    if (snapshot.query.isNotEmpty()) {
-                                        OrionEmptyState(
-                                            icon = Icons.Outlined.SearchOff,
-                                            title = stringResource(R.string.no_files_found_query, snapshot.query),
-                                            body = "Try a different filename or extension.",
-                                            accent = ExpressiveTokens.OrionBlue,
-                                            actionLabel = "Clear search",
-                                            onAction = { onAction(AppAction.SetQuery("")) }
-                                        )
-                                    } else {
-                                        OrionEmptyState(
-                                            icon = if (currentStorageId == "drive") Icons.Outlined.Cloud else Icons.Outlined.FolderOpen,
-                                            title = stringResource(R.string.this_folder_empty),
-                                            body = if (currentStorageId == "drive") "Pick files from Google Drive to view them here." else "Nothing in this folder yet.",
-                                            accent = ExpressiveTokens.OrionBlue,
-                                            actionLabel = if (currentStorageId == "drive") stringResource(R.string.select_files_from_drive) else null,
-                                            onAction = if (currentStorageId == "drive") onConnectGoogleDrive else null
-                                        )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState()),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (snapshot.query.isNotEmpty()) {
+                                            OrionEmptyState(
+                                                icon = Icons.Outlined.SearchOff,
+                                                title = stringResource(R.string.no_files_found_query, snapshot.query),
+                                                body = "Try a different filename or extension.",
+                                                accent = ExpressiveTokens.OrionBlue,
+                                                actionLabel = "Clear search",
+                                                onAction = { onAction(AppAction.SetQuery("")) }
+                                            )
+                                        } else {
+                                            OrionEmptyState(
+                                                icon = if (currentStorageId == "drive") Icons.Outlined.Cloud else Icons.Outlined.FolderOpen,
+                                                title = stringResource(R.string.this_folder_empty),
+                                                body = if (currentStorageId == "drive") "Pick files from Google Drive to view them here." else "Nothing in this folder yet.",
+                                                accent = ExpressiveTokens.OrionBlue,
+                                                actionLabel = if (currentStorageId == "drive") stringResource(R.string.select_files_from_drive) else null,
+                                                onAction = if (currentStorageId == "drive") onConnectGoogleDrive else null
+                                            )
+                                        }
                                     }
                                 } else if (snapshot.isListMode) {
                                     val savedPos = folderScrollPositions[snapshot.location]

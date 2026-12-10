@@ -68,7 +68,6 @@ import com.filo.filemanager.CardSurfaceStyle
 import com.filo.filemanager.DarkSurfaceStyle
 import com.filo.filemanager.IconShapeType
 import com.filo.filemanager.ListDensity
-import com.filo.filemanager.MotionSpeed
 import com.filo.filemanager.R
 import com.filo.filemanager.ThemeMode
 import com.filo.filemanager.data.AppLanguages
@@ -87,7 +86,7 @@ private enum class SettingsPage(
 ) {
     APPEARANCE(
         title = "Look & feel",
-        subtitle = "Theme, colors, typography, motion & layout",
+        subtitle = "Theme, colors, typography & layout",
         icon = Icons.Outlined.Palette,
         accent = ExpressiveTokens.OrionPurple,
         polygon = OrionShapes.Sunny
@@ -209,11 +208,11 @@ fun SettingsScreen(
                 if (reduced) {
                     fadeIn(snap()) togetherWith fadeOut(snap())
                 } else if (targetState != null) {
-                    (slideInHorizontally(ExpressiveMotion.IntOffsetSpringSpec) { it / 3 } + fadeIn(ExpressiveMotion.FastTween))
-                        .togetherWith(slideOutHorizontally(ExpressiveMotion.IntOffsetExitTween) { -it / 4 } + fadeOut(ExpressiveMotion.FadeTween))
+                    (slideInHorizontally(ExpressiveMotion.IntOffsetFastTween) { it / 6 } + fadeIn(ExpressiveMotion.FastTween))
+                        .togetherWith(slideOutHorizontally(ExpressiveMotion.IntOffsetExitTween) { -it / 6 } + fadeOut(ExpressiveMotion.FadeTween))
                 } else {
-                    (slideInHorizontally(ExpressiveMotion.IntOffsetSpringSpec) { -it / 3 } + fadeIn(ExpressiveMotion.FastTween))
-                        .togetherWith(slideOutHorizontally(ExpressiveMotion.IntOffsetExitTween) { it / 3 } + fadeOut(ExpressiveMotion.FadeTween))
+                    (slideInHorizontally(ExpressiveMotion.IntOffsetFastTween) { -it / 6 } + fadeIn(ExpressiveMotion.FastTween))
+                        .togetherWith(slideOutHorizontally(ExpressiveMotion.IntOffsetExitTween) { it / 6 } + fadeOut(ExpressiveMotion.FadeTween))
                 }
             },
             label = "settings_nav"
@@ -1160,14 +1159,10 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
         }
     }
 
-    // Group 1: Theme mode, Surfaces & Backdrop
-    Text(
-        text = "Theme & Surfaces",
-        fontFamily = LocalAppFont.current,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.muted,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    // Group 1: Theme & Surfaces
+    LookAndFeelSectionHeader(
+        title = "Theme & Surfaces",
+        subtitle = "Appearance mode, contrast surfaces & card styling"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1397,14 +1392,10 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
         }
     }
 
-    // Group 2: Color Palette & Contrast
-    Text(
-        text = "Color Palette & Contrast",
-        fontFamily = LocalAppFont.current,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.muted,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    // Group 2: Colors & Contrast
+    LookAndFeelSectionHeader(
+        title = "Colors & Contrast",
+        subtitle = "Accent color presets, custom hue & surface balance"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1545,14 +1536,10 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
         }
     }
 
-    // Group 3: Shapes & Typography
-    Text(
-        text = "Shapes & Typography",
-        fontFamily = LocalAppFont.current,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.muted,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    // Group 3: Icons & Typography
+    LookAndFeelSectionHeader(
+        title = "Icons & Typography",
+        subtitle = "Icon silhouette, font family, formatting & text sizing"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1747,47 +1734,18 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
         }
     }
 
-    // Group 4: Layout, Motion & Behavior
-    Text(
-        text = "Layout, Motion & Behavior",
-        fontFamily = LocalAppFont.current,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.muted,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    // Group 4: Layout & Navigation
+    LookAndFeelSectionHeader(
+        title = "Layout & Navigation",
+        subtitle = "Spacing, corner radius, default folder view & file visibility"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val g4s0 = orionSegmentedShape(0, 8)
+        val g4s0 = orionSegmentedShape(0, 7)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(g4s0)
-                .background(colors.container)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("Motion speed", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MotionSpeed.entries.forEach { speed ->
-                    ExpressiveChip(
-                        label = speed.label,
-                        selected = state.motionSpeed == speed,
-                        onClick = { onAction(AppAction.SetMotionSpeed(speed)) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        val g4s1 = orionSegmentedShape(1, 8)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(g4s1)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1808,11 +1766,11 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val g4s2 = orionSegmentedShape(2, 8)
+        val g4s1 = orionSegmentedShape(1, 7)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g4s2)
+                .clip(g4s1)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1838,11 +1796,11 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val g4s3 = orionSegmentedShape(3, 8)
+        val g4s2 = orionSegmentedShape(2, 7)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g4s3)
+                .clip(g4s2)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1869,43 +1827,40 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val g4s4 = orionSegmentedShape(4, 8)
+        val g4s3 = orionSegmentedShape(3, 7)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g4s4)
+                .clip(g4s3)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Grid columns", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "${state.gridColumns}",
-                    fontFamily = LocalAppFont.current,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.text,
-                    modifier = Modifier.width(28.dp)
-                )
-                ExpressiveSlider(
-                    value = state.gridColumns.toFloat(),
-                    onValueChange = {
-                        val rounded = round(it).toInt().coerceIn(2, 4)
-                        if (rounded != state.gridColumns) onAction(AppAction.SetGridColumns(rounded))
-                    },
-                    valueRange = 2f..4f,
-                    steps = 1,
-                    modifier = Modifier.weight(1f)
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Grid columns", fontFamily = LocalAppFont.current, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Text("${state.gridColumns} columns", fontFamily = LocalAppFont.current, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
             }
+            ExpressiveSlider(
+                value = state.gridColumns.toFloat(),
+                onValueChange = {
+                    val rounded = round(it).toInt().coerceIn(2, 4)
+                    if (rounded != state.gridColumns) onAction(AppAction.SetGridColumns(rounded))
+                },
+                valueRange = 2f..4f,
+                steps = 1,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
-        val g4s5 = orionSegmentedShape(5, 8)
+        val g4s4 = orionSegmentedShape(4, 7)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g4s5)
+                .clip(g4s4)
                 .background(colors.container)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1921,11 +1876,11 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             )
         }
 
-        val g4s6 = orionSegmentedShape(6, 8)
+        val g4s5 = orionSegmentedShape(5, 7)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g4s6)
+                .clip(g4s5)
                 .background(colors.container)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1941,11 +1896,11 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             )
         }
 
-        val g4s7 = orionSegmentedShape(7, 8)
+        val g4s6 = orionSegmentedShape(6, 7)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(g4s7)
+                .clip(g4s6)
                 .background(colors.container)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1961,6 +1916,8 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             )
         }
     }
+
+    Spacer(modifier = Modifier.height(2.dp))
 
     // Group 5: Reset Look & Feel
     val (resetBg, resetFg) = orionTonal(ExpressiveTokens.OrionRose)
@@ -2009,6 +1966,34 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             contentDescription = null,
             tint = resetFg.copy(alpha = 0.85f),
             modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun LookAndFeelSectionHeader(
+    title: String,
+    subtitle: String
+) {
+    val colors = ExpressiveTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 0.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = title,
+            fontFamily = LocalAppFont.current,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.text
+        )
+        Text(
+            text = subtitle,
+            fontFamily = LocalAppFont.current,
+            fontSize = 12.sp,
+            color = colors.muted
         )
     }
 }

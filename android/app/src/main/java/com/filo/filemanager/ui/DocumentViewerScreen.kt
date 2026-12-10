@@ -1,10 +1,20 @@
 package com.filo.filemanager.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -65,6 +75,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -138,7 +149,13 @@ fun DocumentViewerScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     var rendererVersion by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(fileItem) {
+    LaunchedEffect(fileItem.path) {
+        renderer?.close()
+        renderer = null
+        pageCount = 0
+        needsPassword = false
+        loadError = null
+
         val file = File(fileItem.path)
         val source = when {
             file.name.endsWith(".pdf", true) -> DocumentSource.Pdf(file)
@@ -149,12 +166,23 @@ fun DocumentViewerScreen(
 
         val newRenderer = try {
             when (source) {
-                is DocumentSource.Pdf -> NativePdfRenderer(context, file)
-                else -> SyntheticDocumentRenderer(context, file, source)
+                is DocumentSource.Pdf -> NativePdfRenderer(context, file, deferInit = true)
+                else -> SyntheticDocumentRenderer(context, file, source, deferInit = true)
             }
         } catch (t: Throwable) {
+            android.util.Log.e("DocumentViewer", "Failed to create renderer for ${file.name}", t)
+            SyntheticDocumentRenderer(context, file, DocumentSource.Txt(file), deferInit = true)
+        }
+
+        try {
+            newRenderer.initialize()
+        } catch (t: Throwable) {
             android.util.Log.e("DocumentViewer", "Failed to initialize renderer for ${file.name}", t)
-            SyntheticDocumentRenderer(context, file, DocumentSource.Txt(file))
+        }
+
+        if (!currentCoroutineContext().isActive) {
+            newRenderer.close()
+            return@LaunchedEffect
         }
 
         renderer = newRenderer
@@ -162,9 +190,12 @@ fun DocumentViewerScreen(
         needsPassword = newRenderer.isPasswordProtected
         loadError = if (!newRenderer.isPasswordProtected) newRenderer.errorMessage else null
         rendererVersion++
+    }
 
+    DisposableEffect(renderer) {
+        val activeRenderer = renderer
         onDispose {
-            newRenderer.close()
+            activeRenderer?.close()
         }
     }
 
@@ -305,9 +336,13 @@ fun DocumentViewerScreen(
             }
 
             pageCount > 0 -> {
+                val configuration = LocalConfiguration.current
                 val density = LocalDensity.current
-                val baseRenderWidth = remember(viewportSize.width) {
-                    if (viewportSize.width > 0) viewportSize.width.coerceIn(720, 1440) else 1080
+                val screenWidthPx = remember(configuration.screenWidthDp, density) {
+                    with(density) { configuration.screenWidthDp.dp.roundToPx() }.coerceIn(720, 1440)
+                }
+                val baseRenderWidth = remember(viewportSize.width, screenWidthPx) {
+                    if (viewportSize.width > 0) viewportSize.width.coerceIn(720, 1440) else screenWidthPx
                 }
                 val renderTierWidth = remember(baseRenderWidth, scale) {
                     val mult = when {
@@ -318,12 +353,14 @@ fun DocumentViewerScreen(
                     (baseRenderWidth * mult).roundToInt().coerceIn(720, 2800)
                 }
 
-                // Preload adjacent pages + PDF text boxes around currentPage
+                // Preload adjacent pages around currentPage (yielding briefly so visible page renders first)
                 LaunchedEffect(currentPage, renderTierWidth, rendererVersion) {
                     val activeRenderer = renderer ?: return@LaunchedEffect
+                    kotlinx.coroutines.delay(40)
                     withContext(Dispatchers.IO) {
-                        val neighbors = listOf(currentPage, currentPage + 1, currentPage - 1, currentPage + 2)
+                        val neighbors = listOf(currentPage + 1, currentPage - 1, currentPage + 2)
                         for (idx in neighbors) {
+                            if (!currentCoroutineContext().isActive) break
                             if (idx in 0 until pageCount) {
                                 val key = "$idx@$renderTierWidth"
                                 if (pageCache.get(key) == null) {
@@ -331,13 +368,6 @@ fun DocumentViewerScreen(
                                         pageCache.put(key, bmp)
                                     }
                                 }
-                            }
-                        }
-                    }
-                    if (activeRenderer is NativePdfRenderer) {
-                        for (idx in listOf(currentPage, currentPage + 1)) {
-                            if (idx in 0 until pageCount && !pageTextBoxes.containsKey(idx)) {
-                                ensurePdfTextBoxes(idx)
                             }
                         }
                     }
@@ -650,6 +680,16 @@ fun DocumentViewerScreen(
                     isExpanded = isBottomExpanded,
                     onToggleExpand = { isBottomExpanded = !isBottomExpanded },
                     onExportClick = { showExportSheet = true },
+                    onPrintClick = {
+                        val printable = (renderer as? NativePdfRenderer)?.getPrintableFile()
+                            ?: File(fileItem.path).takeIf { it.exists() }
+                        printPdfDocument(
+                            context = context,
+                            pdfFile = printable,
+                            jobName = fileItem.name,
+                            onError = { msg -> onAction(AppAction.ShowToast(msg)) }
+                        )
+                    },
                     onAction = onAction,
                     context = context
                 )
@@ -819,12 +859,6 @@ private fun PdfContinuousPageCard(
     val currentBoxes by rememberUpdatedState(charBoxes)
     val currentSelection by rememberUpdatedState(selection)
     val currentZoomScale by rememberUpdatedState(zoomScale)
-
-    LaunchedEffect(pageIndex, isPdf, bitmap, renderer) {
-        if (isPdf && bitmap != null && currentBoxes.isEmpty()) {
-            onEnsureTextBoxesLoaded()
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -1741,6 +1775,91 @@ private fun openDocExternally(context: Context, fileItem: FileItem) {
     } catch (_: Exception) {}
 }
 
+private tailrec fun Context.findPrintActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findPrintActivity()
+    else -> null
+}
+
+private fun printPdfDocument(
+    context: Context,
+    pdfFile: File?,
+    jobName: String,
+    onError: (String) -> Unit
+) {
+    if (pdfFile == null || !pdfFile.exists() || !pdfFile.canRead()) {
+        onError("Unable to access PDF for printing.")
+        return
+    }
+    val hostContext = context.findPrintActivity() ?: context
+    val printManager = hostContext.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+    if (printManager == null) {
+        onError("Print service is unavailable on this device.")
+        return
+    }
+    try {
+        val adapter = object : PrintDocumentAdapter() {
+            override fun onLayout(
+                oldAttributes: PrintAttributes?,
+                newAttributes: PrintAttributes?,
+                cancellationSignal: CancellationSignal?,
+                callback: LayoutResultCallback?,
+                extras: Bundle?
+            ) {
+                if (cancellationSignal?.isCanceled == true) {
+                    callback?.onLayoutCancelled()
+                    return
+                }
+                val info = PrintDocumentInfo.Builder(jobName)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .build()
+                callback?.onLayoutFinished(info, true)
+            }
+
+            override fun onWrite(
+                pages: Array<out PageRange>?,
+                destination: ParcelFileDescriptor?,
+                cancellationSignal: CancellationSignal?,
+                callback: WriteResultCallback?
+            ) {
+                if (destination == null) {
+                    callback?.onWriteFailed("Invalid print destination")
+                    return
+                }
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        pdfFile.inputStream().use { input ->
+                            android.os.ParcelFileDescriptor.AutoCloseOutputStream(destination).use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    if (cancellationSignal?.isCanceled == true) {
+                                        callback?.onWriteCancelled()
+                                        return@launch
+                                    }
+                                    val read = input.read(buffer)
+                                    if (read <= 0) break
+                                    output.write(buffer, 0, read)
+                                }
+                                output.flush()
+                            }
+                        }
+                        callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    } catch (e: Exception) {
+                        callback?.onWriteFailed(e.localizedMessage ?: "Failed to write PDF print output")
+                    } finally {
+                        try {
+                            destination.close()
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+        printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+    } catch (e: Exception) {
+        onError("Unable to start print dialog: ${e.localizedMessage ?: "Error"}")
+    }
+}
+
 @Composable
 private fun ExpressiveDocBottomSheet(
     fileItem: FileItem,
@@ -1749,6 +1868,7 @@ private fun ExpressiveDocBottomSheet(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onExportClick: () -> Unit,
+    onPrintClick: () -> Unit,
     onAction: (AppAction) -> Unit,
     context: Context
 ) {
@@ -1863,7 +1983,7 @@ private fun ExpressiveDocBottomSheet(
                     DocActionCard(
                         icon = Icons.Outlined.Print,
                         label = "Print",
-                        onClick = { openDocExternally(context, fileItem) }
+                        onClick = onPrintClick
                     )
                 }
 

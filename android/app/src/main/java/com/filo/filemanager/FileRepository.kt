@@ -62,6 +62,21 @@ data class FileItem(
     val isHidden: Boolean get() = name.startsWith(".")
 }
 
+@Immutable
+data class InstalledAppItem(
+    val packageName: String,
+    val appName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val apkPath: String,
+    val splitApkPaths: List<String>,
+    val apkSizeBytes: Long,
+    val firstInstallTime: Long,
+    val lastUpdateTime: Long,
+    val isSystemApp: Boolean,
+    val isLaunchable: Boolean
+)
+
 fun suggestNonConflictingName(originalName: String, existingNames: Set<String>): String {
     val isHidden = originalName.startsWith(".")
     val rawName = if (isHidden) originalName.removePrefix(".") else originalName
@@ -90,6 +105,64 @@ data class FileDetails(
     val duration: String? = null,
     val format: String? = null
 )
+
+@Immutable
+data class HomeShortcut(
+    val path: String,
+    val name: String,
+    val kind: String,
+    val isFolder: Boolean,
+    val isRemote: Boolean = false,
+    val subtitle: String = "",
+    val pinnedAt: Long = 0L
+)
+
+fun isRemoteLocationPath(path: String): Boolean {
+    return path == "drive" || path.startsWith("drive_id:") ||
+        path == "mega" || path.startsWith("mega_id:") ||
+        path == "dropbox" || path.startsWith("dropbox_id:") ||
+        path.startsWith("smb_") ||
+        path.startsWith("ftp_") ||
+        path.startsWith("sftp_") ||
+        path.startsWith("webdav_") ||
+        path.startsWith("nextcloud_")
+}
+
+fun buildHomeShortcut(
+    file: FileItem,
+    subtitle: String = ""
+): HomeShortcut {
+    val isFolder = file.type == "folder" || file.kind == "folder"
+    val isRemote = isRemoteLocationPath(file.path)
+    val resolvedKind = when {
+        isRemote && isFolder -> "remote"
+        isFolder -> "folder"
+        else -> file.type.ifBlank { "file" }
+    }
+    val resolvedSubtitle = subtitle.ifBlank {
+        when {
+            file.path.startsWith("drive") -> "Google Drive"
+            file.path.startsWith("mega") -> "MEGA"
+            file.path.startsWith("dropbox") -> "Dropbox"
+            file.path.startsWith("smb_") -> "SMB Share"
+            file.path.startsWith("ftp_") -> "FTP Server"
+            file.path.startsWith("sftp_") -> "SFTP Server"
+            file.path.startsWith("nextcloud_") -> "Nextcloud"
+            file.path.startsWith("webdav_") -> "WebDAV"
+            file.path.startsWith("/") -> File(file.path).parentFile?.name?.ifBlank { "Storage" } ?: "Storage"
+            else -> "Shortcut"
+        }
+    }
+    return HomeShortcut(
+        path = file.path,
+        name = file.name.ifBlank { file.path.substringAfterLast('/').ifBlank { "Shortcut" } },
+        kind = resolvedKind,
+        isFolder = isFolder,
+        isRemote = isRemote,
+        subtitle = resolvedSubtitle,
+        pinnedAt = System.currentTimeMillis()
+    )
+}
 
 class FileRepository(private val context: Context) {
     private val videoDurationCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -423,10 +496,144 @@ class FileRepository(private val context: Context) {
         return prefs.getStringSet("pinned_files", emptySet()) ?: emptySet()
     }
 
+    fun getHomeShortcuts(): List<HomeShortcut> {
+        val raw = prefs.getString("home_shortcuts", null)
+        if (raw == null) {
+            val legacyPaths = getPinnedFiles()
+            if (legacyPaths.isEmpty()) return emptyList()
+            val migrated = legacyPaths.map { path ->
+                val f = if (path.startsWith("/")) File(path) else null
+                val isRemote = isRemoteLocationPath(path)
+                val isFolder = isRemote || (f?.isDirectory == true)
+                val name = when {
+                    f != null -> f.name.ifBlank { "Internal storage" }
+                    path == "drive" -> "Google Drive"
+                    path == "mega" -> "MEGA"
+                    path == "dropbox" -> "Dropbox"
+                    else -> path.substringAfterLast('/').substringAfterLast(':').ifBlank { path }
+                }
+                val kind = when {
+                    isRemote -> "remote"
+                    isFolder -> "folder"
+                    else -> inferShortcutKindFromName(name)
+                }
+                HomeShortcut(
+                    path = path,
+                    name = name,
+                    kind = kind,
+                    isFolder = isFolder,
+                    isRemote = isRemote,
+                    subtitle = if (f != null) f.parentFile?.name ?: "Storage" else "Remote",
+                    pinnedAt = System.currentTimeMillis()
+                )
+            }
+            saveHomeShortcuts(migrated)
+            return migrated
+        }
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<HomeShortcut>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val path = obj.optString("path", "").takeIf { it.isNotBlank() } ?: continue
+                val name = obj.optString("name", "").ifBlank { path.substringAfterLast('/').ifBlank { path } }
+                val isFolder = obj.optBoolean("isFolder", false)
+                val isRemote = obj.optBoolean("isRemote", isRemoteLocationPath(path))
+                val kind = obj.optString("kind", if (isFolder) "folder" else "file")
+                val subtitle = obj.optString("subtitle", "")
+                val pinnedAt = obj.optLong("pinnedAt", 0L)
+                list.add(HomeShortcut(path, name, kind, isFolder, isRemote, subtitle, pinnedAt))
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun inferShortcutKindFromName(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.getDefault())
+        return when {
+            ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "svg") -> "image"
+            ext in setOf("mp4", "mkv", "avi", "mov", "webm", "3gp", "m4v") -> "video"
+            ext in setOf("mp3", "wav", "ogg", "flac", "m4a", "aac", "opus") -> "audio"
+            ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz") -> "archive"
+            ext in setOf("apk", "apks", "xapk") -> "apk"
+            ext in setOf("pdf", "doc", "docx", "txt", "json", "md", "csv", "xls", "xlsx", "ppt", "pptx") -> "doc"
+            else -> "file"
+        }
+    }
+
+    private fun saveHomeShortcuts(shortcuts: List<HomeShortcut>) {
+        val arr = JSONArray()
+        for (s in shortcuts) {
+            arr.put(
+                JSONObject().apply {
+                    put("path", s.path)
+                    put("name", s.name)
+                    put("kind", s.kind)
+                    put("isFolder", s.isFolder)
+                    put("isRemote", s.isRemote)
+                    put("subtitle", s.subtitle)
+                    put("pinnedAt", s.pinnedAt)
+                }
+            )
+        }
+        prefs.edit()
+            .putString("home_shortcuts", arr.toString())
+            .putStringSet("pinned_files", shortcuts.map { it.path }.toSet())
+            .apply()
+    }
+
+    fun toggleHomeShortcut(shortcut: HomeShortcut): Boolean {
+        val current = getHomeShortcuts().toMutableList()
+        val existingIdx = current.indexOfFirst { it.path == shortcut.path }
+        val added = if (existingIdx >= 0) {
+            current.removeAt(existingIdx)
+            false
+        } else {
+            current.add(0, shortcut.copy(pinnedAt = if (shortcut.pinnedAt > 0L) shortcut.pinnedAt else System.currentTimeMillis()))
+            true
+        }
+        saveHomeShortcuts(current)
+        return added
+    }
+
+    fun removeHomeShortcut(path: String) {
+        val current = getHomeShortcuts().filterNot { it.path == path }
+        saveHomeShortcuts(current)
+    }
+
     fun togglePin(path: String) {
-        val current = getPinnedFiles().toMutableSet()
-        if (current.contains(path)) current.remove(path) else current.add(path)
-        prefs.edit().putStringSet("pinned_files", current).apply()
+        val current = getHomeShortcuts()
+        if (current.any { it.path == path }) {
+            removeHomeShortcut(path)
+        } else {
+            val f = if (path.startsWith("/")) File(path) else null
+            val isRemote = isRemoteLocationPath(path)
+            val isFolder = isRemote || (f?.isDirectory == true)
+            val name = when {
+                f != null -> f.name.ifBlank { "Internal storage" }
+                path == "drive" -> "Google Drive"
+                path == "mega" -> "MEGA"
+                path == "dropbox" -> "Dropbox"
+                else -> path.substringAfterLast('/').substringAfterLast(':').ifBlank { path }
+            }
+            toggleHomeShortcut(
+                HomeShortcut(
+                    path = path,
+                    name = name,
+                    kind = when {
+                        isRemote -> "remote"
+                        isFolder -> "folder"
+                        else -> inferShortcutKindFromName(name)
+                    },
+                    isFolder = isFolder,
+                    isRemote = isRemote,
+                    subtitle = if (f != null) f.parentFile?.name ?: "Storage" else "Remote",
+                    pinnedAt = System.currentTimeMillis()
+                )
+            )
+        }
     }
 
     fun getLockedFiles(): Set<String> = prefs.getStringSet("locked_files", emptySet()) ?: emptySet()
@@ -2046,7 +2253,7 @@ class FileRepository(private val context: Context) {
             images = CleanerCategoryData("Images", imgFiles.sortedByDescending { it.sizeBytes }.toImmutableList(), imgSize),
             videos = CleanerCategoryData("Videos", vidFiles.sortedByDescending { it.sizeBytes }.toImmutableList(), vidSize),
             audio = CleanerCategoryData("Audio", audioFiles.sortedByDescending { it.sizeBytes }.toImmutableList(), audioSize),
-            apps = CleanerCategoryData("Apps", appFiles.sortedByDescending { it.sizeBytes }.toImmutableList(), appSize),
+            apps = CleanerCategoryData("APKs", appFiles.sortedByDescending { it.sizeBytes }.toImmutableList(), appSize),
             emptyFolders = CleanerCategoryData("Empty folders", emptyFolderFiles.toImmutableList(), 0L),
             duplicates = CleanerCategoryData("Duplicates", duplicateFiles.sortedByDescending { it.sizeBytes }.toImmutableList(), duplicateSize),
             otherBytes = otherBytes,
@@ -2431,7 +2638,7 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
                             "video", "videos" -> true
                             "audio", "music" -> true
                             "doc", "docs", "documents" -> ext in docExts
-                            "apk", "app", "apps" -> ext in appExts
+                            "apk", "apks", "app", "apps" -> ext in appExts
                             "archive", "archives" -> ext in archiveExts
                             "large", "largefiles", "large files", "other files", "other" -> ext.isNotEmpty()
                             else -> false
@@ -2507,7 +2714,7 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
                         "video", "videos" -> ext in vidExts
                         "audio", "music" -> ext in audioExts
                         "doc", "docs", "documents" -> ext in docExts
-                        "apk", "app", "apps" -> ext in appExts
+                        "apk", "apks", "app", "apps" -> ext in appExts
                         "archive", "archives" -> ext in archiveExts
                         "large", "largefiles", "large files", "other files", "other" -> sizeBytes >= 50L * 1024L * 1024L
                         else -> false
@@ -2537,19 +2744,23 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
         return results
     }
 
-    suspend fun getCategoryFiles(categoryKey: String, cleanerData: CleanerData?): List<FileItem> = withContext(Dispatchers.IO) {
+    suspend fun getCategoryFiles(
+        categoryKey: String,
+        cleanerData: CleanerData?,
+        forceRefresh: Boolean = false
+    ): List<FileItem> = withContext(Dispatchers.IO) {
         val key = categoryKey.lowercase(Locale.getDefault())
         val currentMountedRoots = com.filo.filemanager.data.StorageUtils.getAllMountedStorageRoots(context)
             .map { canonicalPathKey(it.path) }
             .toSet()
 
-        val cached = if (cleanerData != null && currentMountedRoots == lastScannedVolumeRoots) {
+        val cached = if (!forceRefresh && cleanerData != null && currentMountedRoots == lastScannedVolumeRoots) {
             when (key) {
                 "image", "images" -> cleanerData.images.files
                 "video", "videos" -> cleanerData.videos.files
                 "audio", "music" -> cleanerData.audio.files
                 "doc", "docs", "documents" -> cleanerData.documents.files
-                "apk", "app", "apps" -> cleanerData.apps.files
+                "apk", "apks", "app", "apps" -> cleanerData.apps.files
                 "archive", "archives" -> cleanerData.archives.files
                 "download", "downloads" -> cleanerData.downloads.files
                 "large", "largefiles", "large files", "other files", "other" -> cleanerData.large.files
@@ -2564,14 +2775,11 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
             return@withContext cached
         }
 
-        if (key in setOf("image", "images", "video", "videos", "audio", "music", "doc", "docs", "documents", "apk", "app", "apps", "archive", "archives", "download", "downloads", "large", "largefiles", "large files", "other files", "other")) {
-            val fastResults = queryMediaStoreCategory(key)
-            if (fastResults.isNotEmpty() || key == "download" || key == "downloads") {
-                return@withContext fastResults
-            }
+        if (key in setOf("image", "images", "video", "videos", "audio", "music", "doc", "docs", "documents", "apk", "apks", "app", "apps", "archive", "archives", "download", "downloads", "large", "largefiles", "large files", "other files", "other")) {
+            return@withContext queryMediaStoreCategory(key)
         }
 
-        if (cleanerData != null && currentMountedRoots == lastScannedVolumeRoots) {
+        if (!forceRefresh && cleanerData != null && currentMountedRoots == lastScannedVolumeRoots) {
             return@withContext emptyList()
         }
 
@@ -2581,13 +2789,194 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
             "video", "videos" -> scanned.videos.files
             "audio", "music" -> scanned.audio.files
             "doc", "docs", "documents" -> scanned.documents.files
-            "apk", "app", "apps" -> scanned.apps.files
+            "apk", "apks", "app", "apps" -> scanned.apps.files
             "archive", "archives" -> scanned.archives.files
             "download", "downloads" -> scanned.downloads.files
             "large", "largefiles", "large files", "other files", "other" -> scanned.large.files
             "duplicates", "duplicate" -> scanned.duplicates.files
             "empty folders", "empty_folders" -> scanned.emptyFolders.files
             else -> emptyList()
+        }
+    }
+
+    suspend fun getInstalledApps(): List<InstalledAppItem> = withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        val packages = try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                pm.getInstalledPackages(android.content.pm.PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledPackages(0)
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+
+        val result = ArrayList<InstalledAppItem>(packages.size)
+        for (pkg in packages) {
+            val appInfo = pkg.applicationInfo ?: continue
+            val sourceDir = appInfo.publicSourceDir ?: appInfo.sourceDir ?: continue
+            if (sourceDir.isBlank()) continue
+            val baseFile = File(sourceDir)
+            if (!baseFile.exists()) continue
+
+            val splitPaths = appInfo.splitPublicSourceDirs?.filter { !it.isNullOrBlank() && File(it).exists() }
+                ?: appInfo.splitSourceDirs?.filter { !it.isNullOrBlank() && File(it).exists() }
+                ?: emptyList()
+            var totalSize = baseFile.length()
+            for (sp in splitPaths) {
+                totalSize += File(sp).length()
+            }
+
+            val label = try {
+                appInfo.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: pkg.packageName
+            } catch (_: Exception) {
+                pkg.packageName
+            }
+            val isSystem = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+            val vCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                pkg.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                pkg.versionCode.toLong()
+            }
+            val launchIntent = try {
+                pm.getLaunchIntentForPackage(pkg.packageName)
+            } catch (_: Exception) {
+                null
+            }
+
+            result.add(
+                InstalledAppItem(
+                    packageName = pkg.packageName,
+                    appName = label,
+                    versionName = pkg.versionName?.takeIf { it.isNotBlank() } ?: "1.0",
+                    versionCode = vCode,
+                    apkPath = sourceDir,
+                    splitApkPaths = splitPaths,
+                    apkSizeBytes = totalSize,
+                    firstInstallTime = pkg.firstInstallTime,
+                    lastUpdateTime = pkg.lastUpdateTime,
+                    isSystemApp = isSystem,
+                    isLaunchable = launchIntent != null
+                )
+            )
+        }
+        result.sortedBy { it.appName.lowercase(Locale.getDefault()) }
+    }
+
+    private fun sanitizeBackupFileName(appName: String, versionName: String, ext: String): String {
+        val safeName = appName.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifEmpty { "app" }
+        val safeVer = versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim().ifEmpty { "1.0" }
+        return "${safeName}_v${safeVer}.$ext"
+    }
+
+    private fun writeInstalledAppArchive(app: InstalledAppItem, output: java.io.OutputStream) {
+        if (app.splitApkPaths.isEmpty()) {
+            File(app.apkPath).inputStream().use { input ->
+                input.copyTo(output, bufferSize = 64 * 1024)
+            }
+        } else {
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(output)).use { zipOut ->
+                val sources = listOf(File(app.apkPath)) + app.splitApkPaths.map { File(it) }
+                val usedNames = HashSet<String>()
+                for ((idx, src) in sources.withIndex()) {
+                    if (!src.exists()) continue
+                    var entryName = src.name.ifBlank { if (idx == 0) "base.apk" else "split_$idx.apk" }
+                    if (!usedNames.add(entryName)) {
+                        entryName = "split_${idx}_$entryName"
+                    }
+                    val entry = java.util.zip.ZipEntry(entryName).apply {
+                        method = java.util.zip.ZipEntry.STORED
+                        size = src.length()
+                        compressedSize = src.length()
+                        val crc = java.util.zip.CRC32()
+                        val buf = ByteArray(64 * 1024)
+                        src.inputStream().use { s ->
+                            while (true) {
+                                val r = s.read(buf)
+                                if (r <= 0) break
+                                crc.update(buf, 0, r)
+                            }
+                        }
+                        this.crc = crc.value
+                    }
+                    zipOut.putNextEntry(entry)
+                    src.inputStream().use { input -> input.copyTo(zipOut, bufferSize = 64 * 1024) }
+                    zipOut.closeEntry()
+                }
+            }
+        }
+    }
+
+    suspend fun backupInstalledApp(app: InstalledAppItem, destDirPath: String): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val destDir = File(destDirPath)
+            if (!destDir.exists()) destDir.mkdirs()
+            val ext = if (app.splitApkPaths.isEmpty()) "apk" else "apks"
+            val desiredName = sanitizeBackupFileName(app.appName, app.versionName, ext)
+            var targetFile = File(destDir, desiredName)
+            if (targetFile.exists()) {
+                val base = desiredName.substringBeforeLast('.')
+                var counter = 1
+                while (targetFile.exists()) {
+                    targetFile = File(destDir, "$base ($counter).$ext")
+                    counter++
+                }
+            }
+            targetFile.outputStream().use { out ->
+                writeInstalledAppArchive(app, out)
+                out.flush()
+            }
+            try {
+                android.media.MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(targetFile.absolutePath),
+                    arrayOf(if (ext == "apk") "application/vnd.android.package-archive" else "*/*"),
+                    null
+                )
+            } catch (_: Exception) {}
+            targetFile
+        }
+    }
+
+    suspend fun backupInstalledAppToSaf(app: InstalledAppItem, treeUri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val tree = DocumentFile.fromTreeUri(context, treeUri)
+                ?: throw IllegalStateException("Selected folder is no longer accessible.")
+            val ext = if (app.splitApkPaths.isEmpty()) "apk" else "apks"
+            val mime = if (ext == "apk") "application/vnd.android.package-archive" else "application/octet-stream"
+            val desiredName = sanitizeBackupFileName(app.appName, app.versionName, ext)
+            var finalName = desiredName
+            if (tree.findFile(finalName) != null) {
+                val base = desiredName.substringBeforeLast('.')
+                var counter = 1
+                while (tree.findFile("$base ($counter).$ext") != null) {
+                    counter++
+                }
+                finalName = "$base ($counter).$ext"
+            }
+            val doc = tree.createFile(mime, finalName)
+                ?: throw IllegalStateException("Failed to create \"$finalName\"")
+            context.contentResolver.openOutputStream(doc.uri)?.use { out ->
+                writeInstalledAppArchive(app, out)
+                out.flush()
+            } ?: throw IllegalStateException("Unable to open output stream")
+            doc.name ?: finalName
+        }
+    }
+
+    suspend fun prepareShareApkFile(app: InstalledAppItem): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val shareDir = File(context.cacheDir, "shared_apks").apply { if (!exists()) mkdirs() }
+            val ext = if (app.splitApkPaths.isEmpty()) "apk" else "apks"
+            val fileName = sanitizeBackupFileName(app.appName, app.versionName, ext)
+            val tempFile = File(shareDir, fileName)
+            tempFile.outputStream().use { out ->
+                writeInstalledAppArchive(app, out)
+                out.flush()
+            }
+            tempFile
         }
     }
 

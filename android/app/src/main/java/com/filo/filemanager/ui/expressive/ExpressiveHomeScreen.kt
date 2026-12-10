@@ -16,6 +16,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -25,13 +27,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.filo.filemanager.AppAction
 import com.filo.filemanager.AppState
 import com.filo.filemanager.FileItem
+import com.filo.filemanager.HomeShortcut
 import com.filo.filemanager.R
 import com.filo.filemanager.ui.formatSize
 import com.filo.filemanager.ui.theme.LocalAppFont
@@ -77,6 +84,7 @@ private var hasPlayedStorageGaugeAnimationInSession = false
  * 5. Browse by Category 4×2 stacked scalloped polygon grid (OrionShapes.BlobPolygons)
  * 6. Recent Files / Search Results segmented card list
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpressiveHomeScreen(
     state: AppState,
@@ -95,6 +103,7 @@ fun ExpressiveHomeScreen(
 
     val colors = ExpressiveTheme.colors
     var showStorageSheet by remember { mutableStateOf(false) }
+    var showSortSheet by remember { mutableStateOf(false) }
 
     val downloadsCount by produceState(initialValue = 0) {
         value = withContext(Dispatchers.IO) {
@@ -135,10 +144,15 @@ fun ExpressiveHomeScreen(
 
     val internalRoot = remember { Environment.getExternalStorageDirectory().absolutePath }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 132.dp)
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshing,
+        onRefresh = { onAction(AppAction.Refresh) },
+        modifier = modifier.fillMaxSize()
     ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 132.dp)
+        ) {
         // 1. Orion Header
         item(key = "header", contentType = "header") {
             OrionSearchHeader(
@@ -202,6 +216,44 @@ fun ExpressiveHomeScreen(
                 )
             }
 
+            // 4b. Pinned Shortcuts / Bookmarks on Home
+            item(key = "home_shortcuts", contentType = "home_shortcuts") {
+                ExpressiveShortcutsSection(
+                    shortcuts = state.homeShortcuts,
+                    onOpenShortcut = { shortcut ->
+                        if (!shortcut.isFolder && shortcut.path.startsWith("/")) {
+                            val localFile = java.io.File(shortcut.path)
+                            if (!localFile.exists()) {
+                                onAction(AppAction.ShowToast("Target no longer exists on storage"))
+                            } else {
+                                val existing = state.files.find { it.path == shortcut.path }
+                                    ?: state.recentFiles.find { it.path == shortcut.path }
+                                val item = existing ?: FileItem(
+                                    id = (localFile.absolutePath.hashCode() and 0x7FFFFFFF),
+                                    path = localFile.absolutePath,
+                                    name = localFile.name,
+                                    type = shortcut.kind.ifBlank { "file" },
+                                    kind = "file",
+                                    size = formatSize(localFile.length()),
+                                    changed = "",
+                                    owner = "Me",
+                                    isPinned = true,
+                                    sizeBytes = localFile.length(),
+                                    lastModified = localFile.lastModified()
+                                )
+                                onFileClick(item)
+                            }
+                        } else {
+                            onAction(AppAction.OpenHomeShortcut(shortcut))
+                        }
+                    },
+                    onRemoveShortcut = { shortcut ->
+                        onAction(AppAction.RemoveHomeShortcut(shortcut.path))
+                    },
+                    modifier = Modifier.orionReveal(1)
+                )
+            }
+
             // 5. Smart Cleaner / Organise Banner Deck
             item(key = "cleaner_deck", contentType = "banner_deck") {
                 val reclaimable = state.cleanerData?.let { it.duplicates.totalSizeBytes + it.largeFilesSizeBytes } ?: 0L
@@ -248,15 +300,63 @@ fun ExpressiveHomeScreen(
                     modifier = Modifier.orionReveal(2)
                 )
             }
+
+            item(key = "installed_apps_banner", contentType = "banner_deck") {
+                val userAppCount = remember(state.installedApps) { state.installedApps.count { !it.isSystemApp } }
+                val appsSubtitle = if (userAppCount > 0) {
+                    "$userAppCount user apps · Open, backup APK, share & uninstall"
+                } else {
+                    stringResource(R.string.cat_installed_apps_desc)
+                }
+                OrionBannerStrip(
+                    title = stringResource(R.string.cat_installed_apps),
+                    subtitle = appsSubtitle,
+                    buttonLabel = "Manage",
+                    leadingContent = {
+                        OrionTonalIcon(
+                            icon = Icons.Outlined.Apps,
+                            accent = ExpressiveTokens.OrionTeal,
+                            size = 44.dp,
+                            shape = OrionShapes.Cookie9Shape
+                        )
+                    },
+                    onAction = { onAction(AppAction.SetLocation("category/installed_apps")) },
+                    onCardClick = { onAction(AppAction.SetLocation("category/installed_apps")) },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .orionReveal(3)
+                )
+            }
         }
 
         // Search Results (Recent files section removed from Home)
         if (state.query.isNotEmpty()) {
             item(key = "files_title", contentType = "section_header") {
-                OrionSectionHeader(
-                    title = if (state.isLoading && displayedFiles.isEmpty()) "Searching…" else "Search results (${displayedFiles.size})",
-                    modifier = Modifier.padding(top = 10.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (state.isLoading && displayedFiles.isEmpty()) "Searching…" else "Search results (${displayedFiles.size})",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OrionChoicePill(
+                        selected = !state.sortPreference.isDefault(),
+                        label = buildString {
+                            append(state.sortPreference.field.shortLabel)
+                            append(if (state.sortPreference.direction == com.filo.filemanager.SortDirection.ASCENDING) " ↑" else " ↓")
+                        },
+                        icon = Icons.AutoMirrored.Outlined.Sort,
+                        onClick = { showSortSheet = true }
+                    )
+                }
             }
 
             if (state.isLoading && displayedFiles.isEmpty()) {
@@ -277,7 +377,7 @@ fun ExpressiveHomeScreen(
             } else {
                 itemsIndexed(
                     items = displayedFiles,
-                    key = { _, file -> file.id },
+                    key = { _, file -> file.path },
                     contentType = { _, _ -> "recent_file_row" }
                 ) { index, file ->
                     val isSelected = state.selectedFiles.contains(file.id)
@@ -302,6 +402,7 @@ fun ExpressiveHomeScreen(
             }
         }
     }
+    }
 
     // Storage Switcher Bottom Sheet
     if (showStorageSheet) {
@@ -314,6 +415,23 @@ fun ExpressiveHomeScreen(
                 val stId = com.filo.filemanager.getStorageIdForLocation(location, state.sdCardPath)
                 onAction(AppAction.SwitchToStorage(stId, location))
                 showStorageSheet = false
+            }
+        )
+    }
+
+    if (showSortSheet) {
+        SortBottomSheet(
+            currentPreference = state.sortPreference,
+            isFolderOverride = state.isFolderSortOverride,
+            folderLabel = "Search results",
+            onDismiss = { showSortSheet = false },
+            onApply = { field, direction, scope ->
+                onAction(AppAction.SetSortPreference(field, direction, scope))
+                showSortSheet = false
+            },
+            onResetOverride = {
+                onAction(AppAction.ClearFolderSortOverride)
+                showSortSheet = false
             }
         )
     }
@@ -713,7 +831,7 @@ fun ExpressiveCategoriesSection(
             CategoryItem(R.string.cat_videos, Icons.Outlined.VideoFile, "videos", "video", ExpressiveTokens.OrionRose),
             CategoryItem(R.string.cat_audio, Icons.Outlined.AudioFile, "audio", "audio", ExpressiveTokens.OrionPurple),
             CategoryItem(R.string.cat_docs, Icons.Outlined.Description, "docs", "doc", ExpressiveTokens.OrionAmber),
-            CategoryItem(R.string.cat_apps, Icons.Outlined.Apps, "apps", "apk", ExpressiveTokens.OrionGreen),
+            CategoryItem(R.string.cat_apps, Icons.Outlined.InstallMobile, "apps", "apk", ExpressiveTokens.OrionGreen),
             CategoryItem(R.string.cat_downloads, Icons.Outlined.Download, "downloads", "download", ExpressiveTokens.OrionBlue),
             CategoryItem(R.string.cat_archives, Icons.Outlined.Archive, "archives", "archive", ExpressiveTokens.OrionIndigo),
             CategoryItem(R.string.cat_large, Icons.Outlined.Storage, "large", "large", ExpressiveTokens.OrionSky)
@@ -1166,3 +1284,198 @@ private fun StorageSourceTile(
         }
     }
 }
+
+// ═══════════════════════════════════════════════════════════════════════
+// HOME SHORTCUTS / BOOKMARKS SECTION
+// ═══════════════════════════════════════════════════════════════════════
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ExpressiveShortcutsSection(
+    shortcuts: ImmutableList<HomeShortcut>,
+    onOpenShortcut: (HomeShortcut) -> Unit,
+    onRemoveShortcut: (HomeShortcut) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = ExpressiveTheme.colors
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        OrionSectionHeader(
+            title = "Shortcuts",
+            subtitle = if (shortcuts.isEmpty()) {
+                "Pin folders, files, or remote drives"
+            } else {
+                "${shortcuts.size} pinned for quick return"
+            }
+        )
+
+        if (shortcuts.isEmpty()) {
+            val shape = RoundedCornerShape(22.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .clip(shape)
+                    .background(colors.container)
+                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OrionTonalIcon(
+                    icon = Icons.Outlined.PushPin,
+                    accent = ExpressiveTokens.OrionAmber,
+                    size = 38.dp,
+                    shape = OrionShapes.Cookie9Shape
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Pin frequent locations",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Use Pin in Browse or ⋮ on any folder, file, or remote share",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        color = colors.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(
+                    items = shortcuts,
+                    key = { it.path }
+                ) { shortcut ->
+                    HomeShortcutCard(
+                        shortcut = shortcut,
+                        onClick = { onOpenShortcut(shortcut) },
+                        onRemove = { onRemoveShortcut(shortcut) }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeShortcutCard(
+    shortcut: HomeShortcut,
+    onClick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    val shape = RoundedCornerShape(22.dp)
+    val (icon, accent) = remember(shortcut.kind, shortcut.isFolder, shortcut.isRemote, shortcut.path) {
+        when {
+            shortcut.path.startsWith("drive") || shortcut.path.startsWith("mega") || shortcut.path.startsWith("dropbox") ->
+                Icons.Outlined.Cloud to ExpressiveTokens.OrionBlue
+            shortcut.isRemote ->
+                Icons.Outlined.Lan to ExpressiveTokens.OrionIndigo
+            shortcut.isFolder ->
+                Icons.Outlined.Folder to ExpressiveTokens.OrionAmber
+            shortcut.kind == "image" ->
+                Icons.Outlined.Image to ExpressiveTokens.OrionTeal
+            shortcut.kind == "video" ->
+                Icons.Outlined.VideoFile to ExpressiveTokens.OrionRose
+            shortcut.kind == "audio" ->
+                Icons.Outlined.AudioFile to ExpressiveTokens.OrionPurple
+            shortcut.kind == "doc" ->
+                Icons.Outlined.Description to ExpressiveTokens.OrionAmber
+            shortcut.kind == "apk" ->
+                Icons.Outlined.InstallMobile to ExpressiveTokens.OrionGreen
+            shortcut.kind == "archive" ->
+                Icons.Outlined.Archive to ExpressiveTokens.OrionIndigo
+            else ->
+                Icons.AutoMirrored.Outlined.InsertDriveFile to ExpressiveTokens.OrionSky
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(152.dp)
+            .clip(shape)
+            .background(colors.container)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onRemove
+            )
+            .padding(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                OrionTonalIcon(
+                    icon = icon,
+                    accent = accent,
+                    size = 38.dp,
+                    shape = OrionShapes.Cookie9Shape
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(colors.card)
+                        .clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Unpin ${shortcut.name}",
+                        tint = colors.muted,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+
+            Column {
+                Text(
+                    text = shortcut.name,
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = shortcut.subtitle.ifBlank {
+                        when {
+                            shortcut.isRemote -> "Remote location"
+                            shortcut.isFolder -> "Folder"
+                            else -> "File"
+                        }
+                    },
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 11.5.sp,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

@@ -341,7 +341,9 @@
     <string name="cat_videos">Videos</string>
     <string name="cat_audio">Audio</string>
     <string name="cat_docs">Docs</string>
-    <string name="cat_apps">Apps</string>
+    <string name="cat_apps">APKs</string>
+    <string name="cat_installed_apps">Installed apps</string>
+    <string name="cat_installed_apps_desc">Manage, backup &amp; share installed packages</string>
     <string name="cat_downloads">Downloads</string>
     <string name="cat_archives">Archives</string>
     <string name="cat_large">Large</string>

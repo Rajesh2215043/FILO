@@ -10,8 +10,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +59,7 @@ data class CloudConnection(
  * - Connected: Hero tonal account banner with swipe switching, pagination pills,
  *   disconnect pill, BrowseBreadcrumbs, OrionChoicePill controls, and segmented list / 24dp grid.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpressiveCloudScreen(
     state: AppState,
@@ -502,73 +506,79 @@ fun ExpressiveCloudScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            if (state.isLoading) {
-                OrionListSkeleton(rows = 6)
-            } else if (state.files.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    OrionEmptyState(
-                        icon = Icons.Outlined.FolderOpen,
-                        title = "This folder is empty",
-                        body = "No files in ${activeConn.name}",
-                        accent = connSemantic
-                    )
-                }
-            } else if (state.isListMode) {
-                val totalCount = state.files.size
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    contentPadding = PaddingValues(bottom = 130.dp)
-                ) {
-                    itemsIndexed(
-                        items = state.files,
-                        key = { _, f -> f.id },
-                        contentType = { _, f -> if (f.type == "folder") "cloud_folder" else "cloud_file" }
-                    ) { index, file ->
-                        BrowseListRow(
-                            file = file,
-                            isSelected = state.selectedFiles.contains(file.id),
-                            onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
-                            onClick = { onFileClick(file) },
-                            onMenuClick = { onFileMenuClick(file) },
-                            index = index,
-                            totalCount = totalCount
+            PullToRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = { onAction(AppAction.Refresh) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                if (state.isLoading) {
+                    OrionListSkeleton(rows = 6)
+                } else if (state.files.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OrionEmptyState(
+                            icon = Icons.Outlined.FolderOpen,
+                            title = "This folder is empty",
+                            body = "No files in ${activeConn.name}",
+                            accent = connSemantic
                         )
                     }
-                }
-            } else {
-                val columns = state.gridColumns.coerceIn(2, 4)
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 130.dp)
-                ) {
-                    items(
-                        items = state.files,
-                        key = { it.id },
-                        contentType = { if (it.type == "folder") "cloud_grid_folder" else "cloud_grid_file" }
-                    ) { file ->
-                        BrowseGridCard(
-                            file = file,
-                            isSelected = state.selectedFiles.contains(file.id),
-                            onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
-                            onClick = { onFileClick(file) },
-                            onMenuClick = { onFileMenuClick(file) },
-                            columns = columns
-                        )
+                } else if (state.isListMode) {
+                    val totalCount = state.files.size
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        contentPadding = PaddingValues(bottom = 130.dp)
+                    ) {
+                        itemsIndexed(
+                            items = state.files,
+                            key = { _, f -> f.id },
+                            contentType = { _, f -> if (f.type == "folder") "cloud_folder" else "cloud_file" }
+                        ) { index, file ->
+                            BrowseListRow(
+                                file = file,
+                                isSelected = state.selectedFiles.contains(file.id),
+                                onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
+                                onClick = { onFileClick(file) },
+                                onMenuClick = { onFileMenuClick(file) },
+                                index = index,
+                                totalCount = totalCount
+                            )
+                        }
+                    }
+                } else {
+                    val columns = state.gridColumns.coerceIn(2, 4)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(columns),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 130.dp)
+                    ) {
+                        items(
+                            items = state.files,
+                            key = { it.id },
+                            contentType = { if (it.type == "folder") "cloud_grid_folder" else "cloud_grid_file" }
+                        ) { file ->
+                            BrowseGridCard(
+                                file = file,
+                                isSelected = state.selectedFiles.contains(file.id),
+                                onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
+                                onClick = { onFileClick(file) },
+                                onMenuClick = { onFileMenuClick(file) },
+                                columns = columns
+                            )
+                        }
                     }
                 }
             }

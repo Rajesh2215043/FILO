@@ -147,7 +147,7 @@ fun handleFileTapForPane(
 
 fun getMimeTypeForFile(fileName: String): String {
     val ext = fileName.substringAfterLast('.', "").lowercase(Locale.getDefault())
-    return when (ext) {
+    val mapped = when (ext) {
         "pdf" -> "application/pdf"
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         "doc" -> "application/msword"
@@ -159,10 +159,13 @@ fun getMimeTypeForFile(fileName: String): String {
         "odp" -> "application/vnd.oasis.opendocument.presentation"
         "odt" -> "application/vnd.oasis.opendocument.text"
         "rtf" -> "application/rtf"
+        "epub" -> "application/epub+zip"
         "csv" -> "text/csv"
         "html", "htm" -> "text/html"
         "xml" -> "text/xml"
         "json" -> "application/json"
+        "vcf" -> "text/x-vcard"
+        "ics" -> "text/calendar"
         "txt", "log", "md", "markdown", "kt", "kts", "java", "py", "js", "jsx", "ts", "tsx", "css", "scss", "sh", "bash", "zsh", "properties", "conf", "cfg", "ini", "yaml", "yml", "toml", "sql", "gradle", "env", "gitignore", "bat", "ps1", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "swift", "pro", "tsv" -> "text/plain"
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
@@ -172,22 +175,43 @@ fun getMimeTypeForFile(fileName: String): String {
         "bmp" -> "image/bmp"
         "heic" -> "image/heic"
         "heif" -> "image/heif"
+        "avif" -> "image/avif"
         "mp3" -> "audio/mpeg"
         "wav" -> "audio/wav"
-        "ogg" -> "audio/ogg"
+        "ogg", "oga" -> "audio/ogg"
+        "opus" -> "audio/opus"
         "flac" -> "audio/flac"
         "m4a", "aac" -> "audio/mp4"
-        "mp4" -> "video/mp4"
+        "wma" -> "audio/x-ms-wma"
+        "amr" -> "audio/amr"
+        "aiff", "aif" -> "audio/aiff"
+        "mka" -> "audio/x-matroska"
+        "mid", "midi" -> "audio/midi"
+        "mp4", "m4v" -> "video/mp4"
         "mkv" -> "video/x-matroska"
         "webm" -> "video/webm"
         "avi" -> "video/x-msvideo"
         "mov" -> "video/quicktime"
+        "3gp" -> "video/3gpp"
+        "ts" -> "video/mp2t"
+        "flv" -> "video/x-flv"
+        "wmv" -> "video/x-ms-wmv"
         "zip" -> "application/zip"
         "rar" -> "application/vnd.rar"
         "7z" -> "application/x-7z-compressed"
-        "apk" -> "application/vnd.android.package-archive"
-        else -> "*/*"
+        "tar" -> "application/x-tar"
+        "gz" -> "application/gzip"
+        "bz2" -> "application/x-bzip2"
+        "xz" -> "application/x-xz"
+        "apk", "apks", "xapk" -> "application/vnd.android.package-archive"
+        else -> null
     }
+    if (mapped != null) return mapped
+    if (ext.isNotEmpty()) {
+        val systemMime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        if (!systemMime.isNullOrBlank()) return systemMime
+    }
+    return "*/*"
 }
 
 fun openFileInExternalApp(
@@ -196,27 +220,94 @@ fun openFileInExternalApp(
     defaultMime: String = "*/*",
     onShowToast: ((String) -> Unit)? = null
 ) {
-    try {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(file.path))
-        val resolvedMime = getMimeTypeForFile(file.name)
-        val mimeType = if (resolvedMime != "*/*") resolvedMime else defaultMime
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val chooser = Intent.createChooser(intent, "Open with").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
-    } catch (e: Exception) {
-        e.printStackTrace()
-        val ext = file.name.substringAfterLast('.', "").uppercase(Locale.getDefault())
-        val msg = "No app found to open $ext file. Please install a compatible viewer."
+    fun notifyUser(msg: String) {
         if (onShowToast != null) {
             onShowToast(msg)
         } else {
             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
         }
+    }
+
+    try {
+        if (file.path.startsWith("drive_id:")) {
+            val id = file.path.removePrefix("drive_id:")
+            val driveIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://drive.google.com/file/d/$id/view")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(driveIntent)
+            return
+        }
+
+        val uri: Uri = when {
+            file.path.startsWith("content://") -> Uri.parse(file.path)
+            file.path.startsWith("/") -> {
+                val localFile = File(file.path)
+                if (!localFile.exists()) {
+                    notifyUser("File no longer exists on storage")
+                    return
+                }
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", localFile)
+            }
+            else -> {
+                notifyUser("Download or open this file locally to use Open With")
+                return
+            }
+        }
+
+        val resolvedMime = getMimeTypeForFile(file.name)
+        val mimeType = when {
+            resolvedMime != "*/*" -> resolvedMime
+            defaultMime != "*/*" -> defaultMime
+            else -> context.contentResolver.getType(uri) ?: "*/*"
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        val pm = context.packageManager
+        val compatibleApps = pm.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        if (compatibleApps.isEmpty() && mimeType != "*/*") {
+            // Retry with generic category MIME (e.g. audio/*, video/*, image/*, text/*) if specific subtype had no handler
+            val broadType = mimeType.substringBefore('/', "")
+            val fallbackMime = if (broadType in setOf("audio", "video", "image", "text")) "$broadType/*" else null
+            if (fallbackMime != null) {
+                val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, fallbackMime)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (pm.queryIntentActivities(fallbackIntent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY).isNotEmpty()) {
+                    val chooser = Intent.createChooser(fallbackIntent, "Open with").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(chooser)
+                    return
+                }
+            }
+        }
+
+        if (compatibleApps.isEmpty()) {
+            val ext = file.name.substringAfterLast('.', "").uppercase(Locale.getDefault())
+            val label = if (ext.isNotEmpty()) "$ext file" else "this file"
+            notifyUser("No compatible app found to open $label")
+            return
+        }
+
+        val chooser = Intent.createChooser(intent, "Open with").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
+    } catch (_: android.content.ActivityNotFoundException) {
+        val ext = file.name.substringAfterLast('.', "").uppercase(Locale.getDefault())
+        val label = if (ext.isNotEmpty()) "$ext file" else "this file"
+        notifyUser("No compatible app found to open $label")
+    } catch (e: Exception) {
+        e.printStackTrace()
+        notifyUser("Unable to open file externally: ${e.localizedMessage ?: "Unknown error"}")
     }
 }

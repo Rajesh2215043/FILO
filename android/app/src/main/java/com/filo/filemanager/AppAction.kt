@@ -62,6 +62,15 @@ sealed class AppAction {
     data class CreateFolder(val name: String) : AppAction()
     data class CreateFile(val name: String) : AppAction()
     data class TogglePin(val path: String) : AppAction()
+    data class ToggleHomeShortcut(
+        val path: String,
+        val name: String,
+        val kind: String,
+        val isFolder: Boolean,
+        val subtitle: String = ""
+    ) : AppAction()
+    data class RemoveHomeShortcut(val path: String) : AppAction()
+    data class OpenHomeShortcut(val shortcut: HomeShortcut) : AppAction()
     data class RequestAuth(val reason: AuthReason, val path: String, val fileId: Int? = null, val folderName: String? = null) : AppAction()
     data class AuthSuccess(val reason: AuthReason, val path: String, val fileId: Int? = null, val folderName: String? = null, val password: String? = null) : AppAction()
     object CancelAuth : AppAction()
@@ -172,7 +181,6 @@ sealed class AppAction {
     data class SetListMode(val isList: Boolean) : AppAction()
     data class SetCardSurfaceStyle(val style: CardSurfaceStyle) : AppAction()
     data class SetBackgroundStyle(val style: BackgroundStyle) : AppAction()
-    data class SetMotionSpeed(val speed: MotionSpeed) : AppAction()
     data class SetListDensity(val density: ListDensity) : AppAction()
     data class SetShowNavLabels(val show: Boolean) : AppAction()
     data class SetShowFileExtensions(val show: Boolean) : AppAction()
@@ -187,6 +195,7 @@ sealed class AppAction {
 
     // General
     object Reload : AppAction()
+    object Refresh : AppAction()
     data class SetErrorMessage(val message: String?) : AppAction()
     data class LoadFileDetails(val path: String, val onLoaded: (FileDetails) -> Unit) : AppAction()
     
@@ -209,6 +218,16 @@ sealed class AppAction {
     
     // Viewers
     data class SetViewerPreference(val category: String, val preference: String) : AppAction()
+
+    // Installed Apps
+    object RefreshInstalledApps : AppAction()
+    data class BackupInstalledApp(val app: InstalledAppItem, val destDirPath: String) : AppAction()
+    data class BackupInstalledAppToSaf(val app: InstalledAppItem, val treeUri: android.net.Uri) : AppAction()
+    data class ShareInstalledApp(
+        val app: InstalledAppItem,
+        val onReady: (java.io.File, String) -> Unit
+    ) : AppAction()
+    data class SilentUninstallApp(val packageName: String, val appName: String) : AppAction()
 
     // Dual Pane
     object CycleDualPaneMode : AppAction()

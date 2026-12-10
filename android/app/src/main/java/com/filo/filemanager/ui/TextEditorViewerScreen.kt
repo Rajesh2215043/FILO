@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -1126,11 +1127,13 @@ fun TextEditorViewerScreen(
         }
 
         // Content Area
+        var contentViewportHeightPx by remember { mutableIntStateOf(0) }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp)
+                .onSizeChanged { contentViewportHeightPx = it.height }
                 .clip(RoundedCornerShape(18.dp))
                 .background(colors.card)
                 .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(18.dp))
@@ -1207,10 +1210,26 @@ fun TextEditorViewerScreen(
                                     end = Offset(size.width - 1f, size.height),
                                     strokeWidth = 1.dp.toPx()
                                 )
-                                if (layout != null && editorValue.text.isNotEmpty()) {
-                                    val totalTextLen = editorValue.text.length
-                                    for (idx in lineStarts.indices) {
-                                        val startOffset = lineStarts[idx].coerceAtMost(totalTextLen)
+                                if (layout != null && editorValue.text.isNotEmpty() && layout.lineCount > 0) {
+                                    val layoutTextLen = layout.layoutInput.text.length
+                                    val viewTop = (verticalScroll.value - 80).coerceAtLeast(0).toFloat()
+                                    val viewBottom = if (contentViewportHeightPx > 0) {
+                                        (verticalScroll.value + contentViewportHeightPx + 80).toFloat()
+                                    } else {
+                                        size.height
+                                    }
+                                    val firstVisLine = layout.getLineForVerticalPosition(viewTop).coerceIn(0, layout.lineCount - 1)
+                                    val lastVisLine = layout.getLineForVerticalPosition(viewBottom).coerceIn(firstVisLine, layout.lineCount - 1)
+                                    val minOffset = layout.getLineStart(firstVisLine)
+                                    val maxOffset = layout.getLineEnd(lastVisLine)
+
+                                    val bsStart = lineStarts.binarySearch(minOffset)
+                                    val startLineIdx = if (bsStart >= 0) bsStart else (-bsStart - 2).coerceAtLeast(0)
+                                    val bsEnd = lineStarts.binarySearch(maxOffset)
+                                    val endLineIdx = if (bsEnd >= 0) bsEnd else (-bsEnd - 2).coerceIn(startLineIdx, lineStarts.lastIndex)
+
+                                    for (idx in startLineIdx..endLineIdx) {
+                                        val startOffset = lineStarts[idx].coerceAtMost(layoutTextLen)
                                         val visualLine = layout.getLineForOffset(startOffset)
                                         val y = layout.getLineTop(visualLine)
                                         val label = (idx + 1).toString()

@@ -2,8 +2,9 @@ package com.filo.filemanager.ui.expressive
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -101,14 +102,25 @@ fun ExpressiveSelectionBar(
         }
     }
 
+    val reduced = LocalReducedMotion.current
     val shape = RoundedCornerShape(28.dp)
     val isCompactActions = barMode == SelectionBarMode.ACTIONS
+    val hPad by animateDpAsState(
+        targetValue = if (isCompactActions) 10.dp else 14.dp,
+        animationSpec = if (reduced) snap() else ExpressiveMotion.FastDpTween,
+        label = "selection_bar_hpad"
+    )
+    val vPad by animateDpAsState(
+        targetValue = if (isCompactActions) 8.dp else 12.dp,
+        animationSpec = if (reduced) snap() else ExpressiveMotion.FastDpTween,
+        label = "selection_bar_vpad"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .imePadding()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .shadow(
                 elevation = 16.dp,
                 shape = shape,
@@ -118,16 +130,19 @@ fun ExpressiveSelectionBar(
             .clip(shape)
             .background(colors.container)
             .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 1.2f), shape)
-            .animateContentSize(animationSpec = tween(190, easing = FastOutSlowInEasing))
-            .padding(
-                horizontal = if (isCompactActions) 10.dp else 14.dp,
-                vertical = if (isCompactActions) 8.dp else 12.dp
-            )
+            .padding(horizontal = hPad, vertical = vPad)
     ) {
         AnimatedContent(
             targetState = barMode,
             transitionSpec = {
-                fadeIn(tween(140)) togetherWith fadeOut(tween(110))
+                val transform = if (reduced) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                    fadeIn(ExpressiveMotion.ExpandFadeIn) togetherWith fadeOut(ExpressiveMotion.CollapseFadeOut)
+                }
+                transform using SizeTransform(clip = false) { _, _ ->
+                    if (reduced) snap() else ExpressiveMotion.ExpandSizeTween
+                }
             },
             label = "selection_bar_mode"
         ) { mode ->

@@ -2,6 +2,7 @@ package com.filo.filemanager.ui.expressive
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,8 +23,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -65,6 +69,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpressiveCategoryDetailScreen(
     categoryKey: String,
@@ -255,7 +260,6 @@ fun ExpressiveCategoryDetailScreen(
         }
 
         val isReducedMotion = LocalReducedMotion.current
-        val isSnappy = LocalMotionSpeed.current == com.filo.filemanager.MotionSpeed.SNAPPY
         val listDensity = LocalListDensity.current
         val showExtensions = LocalShowFileExtensions.current
         val iconShapeType = LocalIconShapeType.current
@@ -270,6 +274,11 @@ fun ExpressiveCategoryDetailScreen(
             showSkeleton = showLoadingState && showCategorySkeleton
         )
 
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = { onAction(AppAction.Refresh) },
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) {
         AnimatedContent(
             targetState = currentSnapshot,
             contentKey = { "${it.showAllFolders}_${it.folderPath ?: "root"}" },
@@ -288,31 +297,34 @@ fun ExpressiveCategoryDetailScreen(
                         else -> 0
                     }
                     if (initDepth == targetDepth) {
-                        fadeIn(tween(140)).togetherWith(fadeOut(tween(100)))
+                        fadeIn(ExpressiveMotion.FadeTween)
+                            .togetherWith(fadeOut(ExpressiveMotion.ExitTween))
+                            .using(SizeTransform(clip = false))
                     } else {
                         val isForward = targetDepth > initDepth
-                        val enterOffsetSpec = ExpressiveMotion.folderEnterSpec(isSnappy)
-                        val exitOffsetSpec = ExpressiveMotion.folderExitSpec(isSnappy)
-                        val fadeInSpec = ExpressiveMotion.folderFadeInSpec(isSnappy)
-                        val fadeOutSpec = ExpressiveMotion.folderFadeOutSpec(isSnappy)
-                        if (isForward) {
+                        val enterOffsetSpec = ExpressiveMotion.folderEnterSpec()
+                        val exitOffsetSpec = ExpressiveMotion.folderExitSpec()
+                        val fadeInSpec = ExpressiveMotion.folderFadeInSpec()
+                        val fadeOutSpec = ExpressiveMotion.folderFadeOutSpec()
+                        val transform = if (isForward) {
                             (slideInHorizontally(enterOffsetSpec) { it / 5 } +
                                 fadeIn(fadeInSpec)).togetherWith(
-                                slideOutHorizontally(exitOffsetSpec) { -it / 7 } +
+                                slideOutHorizontally(exitOffsetSpec) { -it / 5 } +
                                     fadeOut(fadeOutSpec)
                             ).apply { targetContentZIndex = 1f }
                         } else {
-                            (slideInHorizontally(enterOffsetSpec) { -it / 7 } +
+                            (slideInHorizontally(enterOffsetSpec) { -it / 5 } +
                                 fadeIn(fadeInSpec)).togetherWith(
                                 slideOutHorizontally(exitOffsetSpec) { it / 5 } +
                                     fadeOut(fadeOutSpec)
                             ).apply { targetContentZIndex = 0f }
                         }
+                        transform using SizeTransform(clip = false)
                     }
                 }
             },
             label = "category_folder_transition",
-            modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+            modifier = Modifier.fillMaxSize().clipToBounds()
         ) { targetSnapshot ->
             val targetShowAll = targetSnapshot.showAllFolders
             val targetFolderPath = targetSnapshot.folderPath
@@ -326,7 +338,9 @@ fun ExpressiveCategoryDetailScreen(
                 }
             } else if (targetFiles.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.Center
                 ) {
                     OrionEmptyState(
@@ -469,6 +483,7 @@ fun ExpressiveCategoryDetailScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -796,7 +811,7 @@ private fun getCategoryTitle(categoryKey: String): String {
         "video", "videos" -> "Videos"
         "audio", "music" -> "Audio"
         "doc", "docs", "documents" -> "Documents"
-        "apk", "app", "apps" -> "Apps"
+        "apk", "app", "apps" -> "APKs"
         "download", "downloads" -> "Downloads"
         "archive", "archives" -> "Archives"
         "large", "largefiles", "other files", "other" -> "Other files"
@@ -822,7 +837,7 @@ private fun getEmptyMessage(categoryKey: String): String {
         "video", "videos" -> "No videos found"
         "audio", "music" -> "No audio files found"
         "doc", "docs", "documents" -> "No documents found"
-        "apk", "app", "apps" -> "No apps found"
+        "apk", "app", "apps" -> "No APK files found"
         "download", "downloads" -> "No downloads found"
         "archive", "archives" -> "No archives found"
         "large", "largefiles", "other files", "other" -> "No other files found"

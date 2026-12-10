@@ -10,10 +10,14 @@ import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -40,13 +44,15 @@ interface DocumentRenderer : AutoCloseable {
     val isPasswordProtected: Boolean get() = false
     val errorMessage: String? get() = null
 
+    suspend fun initialize() {}
     suspend fun getPageAspectRatio(pageIndex: Int): Float = 1f / 1.414f
     suspend fun renderPage(pageIndex: Int, width: Int): Bitmap?
 }
 
 class NativePdfRenderer(
     private val context: Context,
-    private val file: File
+    private val file: File,
+    deferInit: Boolean = false
 ) : DocumentRenderer {
 
     private val lock = Any()
@@ -55,10 +61,15 @@ class NativePdfRenderer(
     private var pdfRenderer: PdfRenderer? = null
     private var decryptedTempFile: File? = null
     private var unlockedPassword: String? = null
+    private var cachedPdfBoxDoc: PDDocument? = null
+    @Volatile
     private var closed = false
+    @Volatile
+    private var initialized = !deferInit
 
     private val aspectRatioCache = ConcurrentHashMap<Int, Float>()
     private val textBoxesCache = ConcurrentHashMap<Int, List<PdfCharBox>>()
+    private val inFlightRenders = ConcurrentHashMap<Pair<Int, Int>, CompletableDeferred<Bitmap?>>()
 
     override var isPasswordProtected: Boolean = false
         private set
@@ -67,11 +78,27 @@ class NativePdfRenderer(
         private set
 
     init {
-        openFile(file)
+        if (!deferInit) {
+            openFile(file)
+        }
+    }
+
+    override suspend fun initialize() = withContext(Dispatchers.IO) {
+        if (!initialized && !closed) {
+            initialized = true
+            openFile(file)
+        }
+    }
+
+    fun getPrintableFile(): File? = synchronized(lock) {
+        if (closed) return@synchronized null
+        decryptedTempFile?.takeIf { it.exists() }
+            ?: file.takeIf { it.exists() && !isPasswordProtected }
     }
 
     private fun openFile(targetFile: File) {
         synchronized(lock) {
+            if (closed) return
             try {
                 pdfRenderer?.close()
                 fileDescriptor?.close()
@@ -105,7 +132,7 @@ class NativePdfRenderer(
 
     suspend fun unlockWithPassword(password: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val doc = PDDocument.load(file, password)
+            val doc = PDDocument.load(file, password, MemoryUsageSetting.setupTempFileOnly())
             try {
                 doc.setAllSecurityToBeRemoved(true)
                 val tempFile = File(context.cacheDir, "unlocked_${System.currentTimeMillis()}.pdf")
@@ -115,25 +142,34 @@ class NativePdfRenderer(
                     decryptedTempFile = tempFile
                     unlockedPassword = password
                 }
+                synchronized(pdfBoxLock) {
+                    try { cachedPdfBoxDoc?.close() } catch (_: Exception) {}
+                    cachedPdfBoxDoc = null
+                }
                 openFile(tempFile)
                 if (pdfRenderer == null) {
                     throw IllegalStateException(errorMessage ?: "Failed to open unlocked PDF")
                 }
             } finally {
-                doc.close()
+                try { doc.close() } catch (_: Exception) {}
             }
         }
     }
 
-    private fun loadPdfBoxDocument(): PDDocument? {
-        val temp = synchronized(lock) { decryptedTempFile }
-        val pwd = synchronized(lock) { unlockedPassword }
+    private fun getOrOpenPdfBoxDoc(): PDDocument? {
+        if (closed) return null
+        cachedPdfBoxDoc?.let { return it }
+        val (temp, pwd) = synchronized(lock) {
+            decryptedTempFile to unlockedPassword
+        }
         return try {
-            when {
-                temp != null && temp.exists() -> PDDocument.load(temp)
-                pwd != null -> PDDocument.load(file, pwd)
-                else -> PDDocument.load(file)
+            val doc = when {
+                temp != null && temp.exists() -> PDDocument.load(temp, MemoryUsageSetting.setupTempFileOnly())
+                pwd != null -> PDDocument.load(file, pwd, MemoryUsageSetting.setupTempFileOnly())
+                else -> PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly())
             }
+            cachedPdfBoxDoc = doc
+            doc
         } catch (_: Exception) {
             null
         }
@@ -143,8 +179,9 @@ class NativePdfRenderer(
         textBoxesCache[pageIndex]?.let { return@withContext it }
         if (closed) return@withContext emptyList()
         val boxes = synchronized(pdfBoxLock) {
+            textBoxesCache[pageIndex]?.let { return@synchronized it }
             if (closed) return@synchronized emptyList()
-            val doc = loadPdfBoxDocument() ?: return@synchronized emptyList()
+            val doc = getOrOpenPdfBoxDoc() ?: return@synchronized emptyList()
             try {
                 if (pageIndex < 0 || pageIndex >= doc.numberOfPages) return@synchronized emptyList()
                 val collected = ArrayList<PdfCharBox>(256)
@@ -214,12 +251,14 @@ class NativePdfRenderer(
                 stripper.getText(doc)
                 collected
             } catch (_: Exception) {
+                try { cachedPdfBoxDoc?.close() } catch (_: Exception) {}
+                cachedPdfBoxDoc = null
                 emptyList()
-            } finally {
-                try { doc.close() } catch (_: Exception) {}
             }
         }
-        textBoxesCache[pageIndex] = boxes
+        if (boxes.isNotEmpty() || !closed) {
+            textBoxesCache[pageIndex] = boxes
+        }
         boxes
     }
 
@@ -227,7 +266,7 @@ class NativePdfRenderer(
         if (closed || pageIndices.isEmpty()) return@withContext ""
         synchronized(pdfBoxLock) {
             if (closed) return@synchronized ""
-            val doc = loadPdfBoxDocument() ?: return@synchronized ""
+            val doc = getOrOpenPdfBoxDoc() ?: return@synchronized ""
             try {
                 val total = doc.numberOfPages
                 val validPages = pageIndices.filter { it in 0 until total }.distinct().sorted()
@@ -263,9 +302,9 @@ class NativePdfRenderer(
                 flushRange(rangeStart, rangeEnd)
                 sb.toString()
             } catch (_: Exception) {
+                try { cachedPdfBoxDoc?.close() } catch (_: Exception) {}
+                cachedPdfBoxDoc = null
                 ""
-            } finally {
-                try { doc.close() } catch (_: Exception) {}
             }
         }
     }
@@ -275,10 +314,12 @@ class NativePdfRenderer(
 
     override suspend fun getPageAspectRatio(pageIndex: Int): Float = withContext(Dispatchers.IO) {
         aspectRatioCache[pageIndex]?.let { return@withContext it }
+        if (closed || !currentCoroutineContext().isActive) return@withContext 1f / 1.414f
         synchronized(lock) {
-            if (closed) return@withContext 1f / 1.414f
-            val renderer = pdfRenderer ?: return@withContext 1f / 1.414f
-            if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext 1f / 1.414f
+            aspectRatioCache[pageIndex]?.let { return@synchronized it }
+            if (closed) return@synchronized 1f / 1.414f
+            val renderer = pdfRenderer ?: return@synchronized 1f / 1.414f
+            if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@synchronized 1f / 1.414f
             try {
                 renderer.openPage(pageIndex).use { page ->
                     val ratio = if (page.height > 0) {
@@ -296,40 +337,59 @@ class NativePdfRenderer(
     }
 
     override suspend fun renderPage(pageIndex: Int, width: Int): Bitmap? = withContext(Dispatchers.IO) {
-        synchronized(lock) {
-            if (closed) return@withContext null
-            val renderer = pdfRenderer ?: return@withContext null
-            if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
+        if (closed || !currentCoroutineContext().isActive) return@withContext null
+        val safeWidth = width.coerceIn(120, 3200)
+        val key = pageIndex to safeWidth
+        val myDeferred = CompletableDeferred<Bitmap?>()
+        val existing = inFlightRenders.putIfAbsent(key, myDeferred)
+        if (existing != null) {
+            return@withContext existing.await()
+        }
 
-            val safeWidth = width.coerceIn(120, 3200)
-            try {
-                renderer.openPage(pageIndex).use { page ->
-                    val ratio = if (page.height > 0) {
-                        (page.width.toFloat() / page.height.toFloat()).coerceIn(0.3f, 3.0f)
-                    } else {
-                        1f / 1.414f
-                    }
-                    aspectRatioCache[pageIndex] = ratio
-                    val height = (safeWidth / ratio).toInt().coerceIn(120, 4800)
-                    val bitmap = Bitmap.createBitmap(safeWidth, height, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bitmap)
-                    canvas.drawColor(Color.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    bitmap
-                }
-            } catch (e: OutOfMemoryError) {
-                System.gc()
-                null
-            } catch (e: Exception) {
-                e.printStackTrace()
-                null
+        var result: Bitmap? = null
+        try {
+            if (!currentCoroutineContext().isActive || closed) {
+                return@withContext null
             }
+            result = synchronized(lock) {
+                if (closed) return@synchronized null
+                val renderer = pdfRenderer ?: return@synchronized null
+                if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@synchronized null
+                try {
+                    renderer.openPage(pageIndex).use { page ->
+                        val ratio = if (page.height > 0) {
+                            (page.width.toFloat() / page.height.toFloat()).coerceIn(0.3f, 3.0f)
+                        } else {
+                            1f / 1.414f
+                        }
+                        aspectRatioCache[pageIndex] = ratio
+                        val height = (safeWidth / ratio).toInt().coerceIn(120, 4800)
+                        val bitmap = Bitmap.createBitmap(safeWidth, height, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(bitmap)
+                        canvas.drawColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmap
+                    }
+                } catch (e: OutOfMemoryError) {
+                    System.gc()
+                    null
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    null
+                }
+            }
+            result
+        } finally {
+            inFlightRenders.remove(key, myDeferred)
+            myDeferred.complete(result)
         }
     }
 
     override fun close() {
+        closed = true
+        inFlightRenders.values.forEach { it.complete(null) }
+        inFlightRenders.clear()
         synchronized(lock) {
-            closed = true
             try { pdfRenderer?.close() } catch (_: Exception) {}
             try { fileDescriptor?.close() } catch (_: Exception) {}
             pdfRenderer = null
@@ -340,17 +400,25 @@ class NativePdfRenderer(
             try { decryptedTempFile?.delete() } catch (_: Exception) {}
             decryptedTempFile = null
         }
+        synchronized(pdfBoxLock) {
+            try { cachedPdfBoxDoc?.close() } catch (_: Exception) {}
+            cachedPdfBoxDoc = null
+        }
     }
 }
 
 class SyntheticDocumentRenderer(
     private val context: Context,
     private val file: File,
-    private val type: DocumentSource
+    private val type: DocumentSource,
+    deferInit: Boolean = false
 ) : DocumentRenderer {
 
     private val PAGE_ASPECT_RATIO = 1.414f
+    @Volatile
     private var pages: List<CharSequence> = emptyList()
+    @Volatile
+    private var initialized = !deferInit
 
     private val RENDER_WIDTH = 1200
     private val RENDER_HEIGHT = (RENDER_WIDTH * PAGE_ASPECT_RATIO).toInt()
@@ -367,11 +435,20 @@ class SyntheticDocumentRenderer(
     private val contentHeight = RENDER_HEIGHT - (margin * 2)
 
     init {
-        loadAndPaginate()
+        if (!deferInit) {
+            loadAndPaginate()
+        }
+    }
+
+    override suspend fun initialize() = withContext(Dispatchers.Default) {
+        if (!initialized) {
+            initialized = true
+            loadAndPaginate()
+        }
     }
 
     private fun loadAndPaginate() {
-        val fullText = try {
+        val rawText = try {
             when (type) {
                 is DocumentSource.Docx -> parseDocx()
                 else -> parseText()
@@ -380,44 +457,46 @@ class SyntheticDocumentRenderer(
             "Error loading document: ${t.localizedMessage ?: "Unknown error"}"
         }
 
-        if (fullText.isBlank()) {
+        if (rawText.isBlank()) {
             pages = listOf("Empty Document")
             return
         }
 
-        val newPages = mutableListOf<CharSequence>()
-        var currentIndex = 0
+        val maxChars = 600_000
+        val fullText: CharSequence = if (rawText.length > maxChars) {
+            rawText.subSequence(0, maxChars).toString() + "\n\n[Document truncated at 600,000 characters for fast viewing]"
+        } else {
+            rawText
+        }
 
-        while (currentIndex < fullText.length) {
-            val staticLayout = StaticLayout.Builder.obtain(fullText, currentIndex, fullText.length, textPaint, contentWidth)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setLineSpacing(0f, 1.2f)
-                .setIncludePad(false)
-                .build()
+        val staticLayout = StaticLayout.Builder.obtain(fullText, 0, fullText.length, textPaint, contentWidth)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(0f, 1.2f)
+            .setIncludePad(false)
+            .build()
 
-            var linesToFit = 0
-            var currentHeight: Int
+        val newPages = ArrayList<CharSequence>(32)
+        val lineCount = staticLayout.lineCount
+        var pageStartLine = 0
+        var pageStartY = 0
 
-            for (i in 0 until staticLayout.lineCount) {
-                currentHeight = staticLayout.getLineBottom(i)
-                if (currentHeight > contentHeight) {
-                    break
+        for (i in 0 until lineCount) {
+            val lineBottom = staticLayout.getLineBottom(i)
+            if (lineBottom - pageStartY > contentHeight && i > pageStartLine) {
+                val startOffset = staticLayout.getLineStart(pageStartLine)
+                val endOffset = staticLayout.getLineEnd(i - 1)
+                if (endOffset > startOffset) {
+                    newPages.add(fullText.subSequence(startOffset, endOffset))
                 }
-                linesToFit = i + 1
+                pageStartLine = i
+                pageStartY = staticLayout.getLineTop(i)
             }
-
-            if (linesToFit <= 0) {
-                linesToFit = 1
-            }
-
-            val endOffset = staticLayout.getLineEnd(linesToFit - 1)
-            if (endOffset > currentIndex) {
-                newPages.add(fullText.subSequence(currentIndex, endOffset))
-                currentIndex = endOffset
-            } else {
-                val nextAdvance = (currentIndex + 1).coerceAtMost(fullText.length)
-                newPages.add(fullText.subSequence(currentIndex, nextAdvance))
-                currentIndex = nextAdvance
+        }
+        if (pageStartLine < lineCount) {
+            val startOffset = staticLayout.getLineStart(pageStartLine)
+            val endOffset = staticLayout.getLineEnd(lineCount - 1)
+            if (endOffset > startOffset) {
+                newPages.add(fullText.subSequence(startOffset, endOffset))
             }
         }
 

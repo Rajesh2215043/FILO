@@ -24,7 +24,6 @@ import com.filo.filemanager.BackgroundStyle
 import com.filo.filemanager.CardSurfaceStyle
 import com.filo.filemanager.DarkSurfaceStyle
 import com.filo.filemanager.ListDensity
-import com.filo.filemanager.MotionSpeed
 import com.filo.filemanager.ui.expressive.AmoledExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.DarkExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.ExpressiveColorScheme
@@ -35,7 +34,6 @@ import com.filo.filemanager.ui.expressive.LocalCornerRoundness
 import com.filo.filemanager.ui.expressive.LocalExpressiveColors
 import com.filo.filemanager.ui.expressive.LocalIconShapeType
 import com.filo.filemanager.ui.expressive.LocalListDensity
-import com.filo.filemanager.ui.expressive.LocalMotionSpeed
 import com.filo.filemanager.ui.expressive.LocalReducedMotion
 import com.filo.filemanager.ui.expressive.LocalShowFileExtensions
 import com.filo.filemanager.ui.expressive.LocalShowNavLabels
@@ -373,7 +371,6 @@ fun SiftTheme(
     iconShape: com.filo.filemanager.IconShapeType = com.filo.filemanager.IconShapeType.COOKIE,
     cardSurfaceStyle: CardSurfaceStyle = CardSurfaceStyle.OUTLINED,
     backgroundStyle: BackgroundStyle = BackgroundStyle.FILO_RINGS,
-    motionSpeed: MotionSpeed = MotionSpeed.EXPRESSIVE,
     listDensity: ListDensity = ListDensity.DEFAULT,
     showNavLabels: Boolean = true,
     showFileExtensions: Boolean = true,
@@ -705,8 +702,7 @@ fun SiftTheme(
     }
 
     val currentAppFont = remember(fontStyle) { getFontFamilyForStyle(fontStyle) }
-    val systemReducedMotion = remember(context) { computeReducedMotion(context) }
-    val reducedMotion = systemReducedMotion || motionSpeed == MotionSpeed.REDUCED
+    val reducedMotion = remember(context) { computeReducedMotion(context) }
 
     CompositionLocalProvider(
         LocalExpressiveColors provides adjustedExpressiveColors,
@@ -714,7 +710,6 @@ fun SiftTheme(
         LocalIconShapeType provides iconShape,
         LocalAppFont provides currentAppFont,
         LocalReducedMotion provides reducedMotion,
-        LocalMotionSpeed provides motionSpeed,
         LocalBackgroundStyle provides backgroundStyle,
         LocalListDensity provides listDensity,
         LocalShowNavLabels provides showNavLabels,
