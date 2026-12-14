@@ -98,6 +98,7 @@ import com.filo.filemanager.ui.expressive.ExpressiveTokens
 import com.filo.filemanager.ui.expressive.OrionShapes
 import com.filo.filemanager.ui.expressive.OrionTonalIcon
 import com.filo.filemanager.ui.expressive.orionSpringClick
+import com.filo.filemanager.ui.office.PptDocumentRenderer
 import com.filo.filemanager.ui.theme.LocalAppFont
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -136,7 +137,8 @@ fun DocumentViewerScreen(
     fileItem: FileItem,
     onClose: () -> Unit,
     onAction: (AppAction) -> Unit,
-    cornerRoundness: Float = 0.5f
+    cornerRoundness: Float = 0.5f,
+    isViewerDark: Boolean = ExpressiveTheme.colors.isDark
 ) {
     val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
@@ -157,17 +159,14 @@ fun DocumentViewerScreen(
         loadError = null
 
         val file = File(fileItem.path)
-        val source = when {
-            file.name.endsWith(".pdf", true) -> DocumentSource.Pdf(file)
-            file.name.endsWith(".docx", true) -> DocumentSource.Docx(file)
-            file.name.endsWith(".md", true) -> DocumentSource.Markdown(file)
-            else -> DocumentSource.Txt(file)
-        }
-
+        val ext = file.name.substringAfterLast('.', "").lowercase(Locale.getDefault())
         val newRenderer = try {
-            when (source) {
-                is DocumentSource.Pdf -> NativePdfRenderer(context, file, deferInit = true)
-                else -> SyntheticDocumentRenderer(context, file, source, deferInit = true)
+            when (ext) {
+                "pdf" -> NativePdfRenderer(context, file, deferInit = true)
+                "pptx", "pptm", "ppt", "ppsx", "pps", "odp" -> PptDocumentRenderer(context, file, deferInit = true)
+                "docx" -> SyntheticDocumentRenderer(context, file, DocumentSource.Docx(file), deferInit = true)
+                "md", "markdown" -> SyntheticDocumentRenderer(context, file, DocumentSource.Markdown(file), deferInit = true)
+                else -> SyntheticDocumentRenderer(context, file, DocumentSource.Txt(file), deferInit = true)
             }
         } catch (t: Throwable) {
             android.util.Log.e("DocumentViewer", "Failed to create renderer for ${file.name}", t)
@@ -215,7 +214,7 @@ fun DocumentViewerScreen(
     var scale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var showChrome by remember { mutableStateOf(true) }
-    var invertColors by remember { mutableStateOf(false) }
+    val invertColors = isViewerDark
     var showPagesGrid by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
     var isBottomExpanded by remember { mutableStateOf(false) }
@@ -561,7 +560,7 @@ fun DocumentViewerScreen(
                 onResetZoom = { resetZoom() },
                 onToggleInvert = {
                     haptics.tap()
-                    invertColors = !invertColors
+                    onAction(AppAction.ToggleViewerTheme(isViewerDark))
                 },
                 onToggleBookmark = {
                     haptics.tap()
@@ -681,14 +680,38 @@ fun DocumentViewerScreen(
                     onToggleExpand = { isBottomExpanded = !isBottomExpanded },
                     onExportClick = { showExportSheet = true },
                     onPrintClick = {
-                        val printable = (renderer as? NativePdfRenderer)?.getPrintableFile()
-                            ?: File(fileItem.path).takeIf { it.exists() }
-                        printPdfDocument(
-                            context = context,
-                            pdfFile = printable,
-                            jobName = fileItem.name,
-                            onError = { msg -> onAction(AppAction.ShowToast(msg)) }
-                        )
+                        val nativePdf = renderer as? NativePdfRenderer
+                        if (nativePdf != null) {
+                            val printable = nativePdf.getPrintableFile()
+                                ?: File(fileItem.path).takeIf { it.exists() }
+                            printPdfDocument(
+                                context = context,
+                                pdfFile = printable,
+                                jobName = fileItem.name,
+                                onError = { msg -> onAction(AppAction.ShowToast(msg)) }
+                            )
+                        } else {
+                            printRenderedDocument(
+                                context = context,
+                                renderer = renderer,
+                                jobName = fileItem.name,
+                                onError = { msg -> onAction(AppAction.ShowToast(msg)) }
+                            )
+                        }
+                    },
+                    onCopyAllTextClick = (renderer as? PptDocumentRenderer)?.let { pptRenderer ->
+                        {
+                            coroutineScope.launch {
+                                val text = pptRenderer.extractAllText()
+                                if (text.isBlank()) {
+                                    onAction(AppAction.ShowToast("No text found in presentation"))
+                                } else {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(fileItem.name, text))
+                                    onAction(AppAction.ShowToast("Presentation text copied"))
+                                }
+                            }
+                        }
                     },
                     onAction = onAction,
                     context = context
@@ -1710,15 +1733,26 @@ private fun PdfErrorView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            val ext = remember(fileName) { fileName.substringAfterLast('.', "").lowercase(Locale.getDefault()) }
+            val errorIcon = when (ext) {
+                "pptx", "pptm", "ppt", "ppsx", "pps", "odp" -> Icons.Outlined.Slideshow
+                "docx", "doc" -> Icons.Outlined.Description
+                else -> Icons.Outlined.PictureAsPdf
+            }
+            val errorTitle = when (ext) {
+                "pptx", "pptm", "ppt", "ppsx", "pps", "odp" -> "Couldn't open presentation"
+                "docx", "doc" -> "Couldn't open document"
+                else -> "Couldn't open PDF"
+            }
             OrionTonalIcon(
-                icon = Icons.Outlined.PictureAsPdf,
+                icon = errorIcon,
                 accent = ExpressiveTokens.OrionRose,
                 size = 72.dp,
                 shape = OrionShapes.Cookie9Shape
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Couldn't open PDF",
+                text = errorTitle,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = LocalAppFont.current,
@@ -1860,6 +1894,103 @@ private fun printPdfDocument(
     }
 }
 
+private fun printRenderedDocument(
+    context: Context,
+    renderer: DocumentRenderer?,
+    jobName: String,
+    onError: (String) -> Unit
+) {
+    if (renderer == null || renderer.pageCount <= 0) {
+        onError("No pages available to print.")
+        return
+    }
+    val hostContext = context.findPrintActivity() ?: context
+    val printManager = hostContext.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+    if (printManager == null) {
+        onError("Print service is unavailable on this device.")
+        return
+    }
+    try {
+        val totalPages = renderer.pageCount
+        val adapter = object : PrintDocumentAdapter() {
+            private var currentAttributes: PrintAttributes? = null
+
+            override fun onLayout(
+                oldAttributes: PrintAttributes?,
+                newAttributes: PrintAttributes?,
+                cancellationSignal: CancellationSignal?,
+                callback: LayoutResultCallback?,
+                extras: Bundle?
+            ) {
+                if (cancellationSignal?.isCanceled == true) {
+                    callback?.onLayoutCancelled()
+                    return
+                }
+                currentAttributes = newAttributes
+                val info = PrintDocumentInfo.Builder(jobName)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setPageCount(totalPages)
+                    .build()
+                callback?.onLayoutFinished(info, true)
+            }
+
+            override fun onWrite(
+                pages: Array<out PageRange>?,
+                destination: ParcelFileDescriptor?,
+                cancellationSignal: CancellationSignal?,
+                callback: WriteResultCallback?
+            ) {
+                if (destination == null) {
+                    callback?.onWriteFailed("Invalid print destination")
+                    return
+                }
+                val attrs = currentAttributes ?: PrintAttributes.Builder()
+                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                    .build()
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    var printedDoc: android.print.pdf.PrintedPdfDocument? = null
+                    try {
+                        printedDoc = android.print.pdf.PrintedPdfDocument(hostContext, attrs)
+                        for (i in 0 until totalPages) {
+                            if (cancellationSignal?.isCanceled == true) {
+                                callback?.onWriteCancelled()
+                                return@launch
+                            }
+                            val pageBitmap = renderer.renderPage(i, 1280) ?: continue
+                            val page = printedDoc.startPage(i)
+                            val canvas = page.canvas
+                            val cw = canvas.width.toFloat()
+                            val ch = canvas.height.toFloat()
+                            val scale = minOf(cw / pageBitmap.width.toFloat(), ch / pageBitmap.height.toFloat())
+                            val drawW = pageBitmap.width * scale
+                            val drawH = pageBitmap.height * scale
+                            val left = (cw - drawW) / 2f
+                            val top = (ch - drawH) / 2f
+                            val destRect = android.graphics.RectF(left, top, left + drawW, top + drawH)
+                            canvas.drawBitmap(pageBitmap, null, destRect, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                            printedDoc.finishPage(page)
+                        }
+                        android.os.ParcelFileDescriptor.AutoCloseOutputStream(destination).use { out ->
+                            printedDoc.writeTo(out)
+                            out.flush()
+                        }
+                        callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    } catch (e: Exception) {
+                        callback?.onWriteFailed(e.localizedMessage ?: "Failed to print document")
+                    } finally {
+                        try { printedDoc?.close() } catch (_: Exception) {}
+                        try { destination.close() } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+        printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+    } catch (e: Exception) {
+        onError("Unable to start print dialog: ${e.localizedMessage ?: "Error"}")
+    }
+}
+
 @Composable
 private fun ExpressiveDocBottomSheet(
     fileItem: FileItem,
@@ -1869,6 +2000,7 @@ private fun ExpressiveDocBottomSheet(
     onToggleExpand: () -> Unit,
     onExportClick: () -> Unit,
     onPrintClick: () -> Unit,
+    onCopyAllTextClick: (() -> Unit)?,
     onAction: (AppAction) -> Unit,
     context: Context
 ) {
@@ -1944,13 +2076,7 @@ private fun ExpressiveDocBottomSheet(
                             "${context.packageName}.fileprovider",
                             File(fileItem.path)
                         )
-                        val mimeType = when (ext) {
-                            "pdf" -> "application/pdf"
-                            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                            "json" -> "application/json"
-                            "md", "txt" -> "text/plain"
-                            else -> "*/*"
-                        }
+                        val mimeType = getMimeTypeForFile(fileItem.name)
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = mimeType
                             putExtra(Intent.EXTRA_STREAM, uri)
@@ -1980,10 +2106,21 @@ private fun ExpressiveDocBottomSheet(
                         label = "Export",
                         onClick = onExportClick
                     )
+                }
+
+                if (ext == "pdf" || ext in setOf("pptx", "pptm", "ppt", "ppsx", "pps", "odp", "docx")) {
                     DocActionCard(
                         icon = Icons.Outlined.Print,
                         label = "Print",
                         onClick = onPrintClick
+                    )
+                }
+
+                if (onCopyAllTextClick != null) {
+                    DocActionCard(
+                        icon = Icons.Outlined.Notes,
+                        label = "Copy Text",
+                        onClick = onCopyAllTextClick
                     )
                 }
 

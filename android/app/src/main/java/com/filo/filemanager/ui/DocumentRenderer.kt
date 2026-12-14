@@ -505,7 +505,7 @@ class SyntheticDocumentRenderer(
 
     private fun isBinaryFile(file: File): Boolean {
         val ext = file.extension.lowercase(Locale.getDefault())
-        if (ext in setOf("xlsx", "xls", "pptx", "ppt", "doc", "ods", "odp", "zip", "rar", "7z", "tar", "gz", "apk", "exe", "bin", "so", "class")) {
+        if (ext in setOf("xlsx", "xlsm", "xls", "pptx", "pptm", "ppt", "doc", "ods", "odp", "zip", "rar", "7z", "tar", "gz", "apk", "exe", "bin", "so", "class")) {
             return true
         }
         return try {

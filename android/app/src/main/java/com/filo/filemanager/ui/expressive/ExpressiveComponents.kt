@@ -472,17 +472,28 @@ fun ExpressiveChip(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     iconSize: Dp = 18.dp,
-    iconSpacing: Dp = 7.dp
+    iconSpacing: Dp = 7.dp,
+    enabled: Boolean = true
 ) {
     val colors = ExpressiveTheme.colors
     val reduced = LocalReducedMotion.current
     val bgColor by animateColorAsState(
-        targetValue = if (selected) colors.accent else colors.card,
+        targetValue = when {
+            !enabled && selected -> colors.accent.copy(alpha = 0.42f)
+            !enabled -> colors.card.copy(alpha = 0.55f)
+            selected -> colors.accent
+            else -> colors.card
+        },
         animationSpec = if (reduced) snap() else ExpressiveMotion.ColorTween,
         label = "chip_bg"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) colors.ink else colors.text,
+        targetValue = when {
+            !enabled && selected -> colors.ink.copy(alpha = 0.72f)
+            !enabled -> colors.muted.copy(alpha = 0.48f)
+            selected -> colors.ink
+            else -> colors.text
+        },
         animationSpec = if (reduced) snap() else ExpressiveMotion.ColorTween,
         label = "chip_fg"
     )
@@ -497,16 +508,20 @@ fun ExpressiveChip(
     Row(
         modifier = modifier
             .height(40.dp)
-            .pressScale(pressedScale = 0.95f, interactionSource = interactionSource)
+            .then(
+                if (enabled) Modifier.pressScale(pressedScale = 0.95f, interactionSource = interactionSource)
+                else Modifier
+            )
             .clip(shape)
             .background(bgColor)
             .then(
-                if (!selected) Modifier.border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
+                if (!selected || !enabled) Modifier.border(1.dp, colors.line.copy(alpha = colors.lineAlpha * if (enabled) 1f else 0.55f), shape)
                 else Modifier
             )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
+                enabled = enabled,
                 onClick = onClick
             )
             .padding(horizontal = 15.dp),

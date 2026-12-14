@@ -23,8 +23,10 @@ import androidx.core.view.WindowCompat
 import com.filo.filemanager.BackgroundStyle
 import com.filo.filemanager.CardSurfaceStyle
 import com.filo.filemanager.DarkSurfaceStyle
+import com.filo.filemanager.LightSurfaceStyle
 import com.filo.filemanager.ListDensity
 import com.filo.filemanager.ui.expressive.AmoledExpressiveColorScheme
+import com.filo.filemanager.ui.expressive.CrispLightExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.DarkExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.ExpressiveColorScheme
 import com.filo.filemanager.ui.expressive.ExpressiveTokens
@@ -143,7 +145,8 @@ object SkylineColors {
         invertText: Boolean,
         context: android.content.Context,
         isAmoled: Boolean = false,
-        isMonochrome: Boolean = false
+        isMonochrome: Boolean = false,
+        isCrispLight: Boolean = false
     ) {
         if (isMonochrome) {
             if (isDark) {
@@ -271,15 +274,15 @@ object SkylineColors {
             }
         } else {
             if (isCocoa) {
-                Background = ExpressiveTokens.LightBg
-                Surface = ExpressiveTokens.LightContainer
-                Surface2 = ExpressiveTokens.LightCard
-                Border = ExpressiveTokens.LightLine.copy(alpha = ExpressiveTokens.LightLineAlpha)
+                Background = if (isCrispLight) Color(0xFFFFFFFF) else ExpressiveTokens.LightBg
+                Surface = if (isCrispLight) Color(0xFFF4F5F8) else ExpressiveTokens.LightContainer
+                Surface2 = if (isCrispLight) Color(0xFFEAECEF) else ExpressiveTokens.LightCard
+                Border = (if (isCrispLight) Color(0xFF1A1B1E) else ExpressiveTokens.LightLine).copy(alpha = ExpressiveTokens.LightLineAlpha)
                 Amber = ExpressiveTokens.LightAccent
                 AmberDim = Color(0xFFF3E2D8)
-                ContainerSecondary = ExpressiveTokens.LightCard
-                ContainerTertiary = ExpressiveTokens.LightInsetCard
-                Dust = ExpressiveTokens.LightMuted
+                ContainerSecondary = if (isCrispLight) Color(0xFFEAECEF) else ExpressiveTokens.LightCard
+                ContainerTertiary = if (isCrispLight) Color(0xFFDFE2E7) else ExpressiveTokens.LightInsetCard
+                Dust = if (isCrispLight) Color(0xFF5C616B) else ExpressiveTokens.LightMuted
                 Sage = Color(0xFF0F6E56)
                 Rust = Color(0xFF993C1D)
                 AccentGreen = Color(0xFF2E7D32)
@@ -290,9 +293,9 @@ object SkylineColors {
                 AccentPink = Color(0xFFAD1457)
                 AccentViolet = Color(0xFF6B4BA3)
             } else {
-                Background = dynamicScheme?.background ?: hsl(effectiveHue, 18f, (98f + lightnessOffset * 0.2f).coerceIn(92f, 99f))
-                Surface = dynamicScheme?.surfaceContainer ?: hsl(effectiveHue, 16f, (94f + lightnessOffset * 0.4f).coerceIn(84f, 97f))
-                Surface2 = dynamicScheme?.surfaceContainerHigh ?: hsl(effectiveHue, 16f, (90f + lightnessOffset * 0.5f).coerceIn(78f, 94f))
+                Background = dynamicScheme?.background ?: (if (isCrispLight) Color(0xFFFFFFFF) else hsl(effectiveHue, 18f, (98f + lightnessOffset * 0.2f).coerceIn(92f, 99f)))
+                Surface = dynamicScheme?.surfaceContainer ?: (if (isCrispLight) Color(0xFFF4F5F8) else hsl(effectiveHue, 16f, (94f + lightnessOffset * 0.4f).coerceIn(84f, 97f)))
+                Surface2 = dynamicScheme?.surfaceContainerHigh ?: (if (isCrispLight) Color(0xFFEAECEF) else hsl(effectiveHue, 16f, (90f + lightnessOffset * 0.5f).coerceIn(78f, 94f)))
                 Border = hsl(effectiveHue, 18f, 20f).copy(alpha = 0.09f)
                 Amber = dynamicScheme?.primary ?: hsl(effectiveHue, 70f, (46f + lightnessOffset * 0.5f).coerceIn(28f, 65f))
                 AmberDim = dynamicScheme?.primaryContainer ?: hsl(effectiveHue, 26f, 88f)
@@ -358,6 +361,7 @@ fun fileTypeCode(type: String): String = when (type) {
 fun SiftTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     darkSurfaceStyle: DarkSurfaceStyle = DarkSurfaceStyle.STANDARD,
+    lightSurfaceStyle: LightSurfaceStyle = LightSurfaceStyle.WARM,
     isMonochrome: Boolean = false,
     dynamicColor: Boolean = true,
     customHue: Float = 262f,
@@ -378,14 +382,24 @@ fun SiftTheme(
 ) {
     val context = LocalContext.current
     val isAmoled = darkTheme && darkSurfaceStyle == DarkSurfaceStyle.AMOLED
+    val isCrispLight = !darkTheme && lightSurfaceStyle == LightSurfaceStyle.CRISP
     val isDynamic = !isMonochrome && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val dynamicScheme = remember(isDynamic, darkTheme, isAmoled, context) {
+    val dynamicScheme = remember(isDynamic, darkTheme, isAmoled, isCrispLight, context) {
         if (isDynamic) {
             runCatching {
                 val base = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 when {
                     darkTheme && isAmoled -> base.asOrionAmoled()
                     darkTheme -> base.asOrionDusk()
+                    isCrispLight -> base.copy(
+                        background = Color(0xFFFFFFFF),
+                        surface = Color(0xFFFFFFFF),
+                        surfaceContainerLowest = Color(0xFFFFFFFF),
+                        surfaceContainerLow = Color(0xFFF7F8FA),
+                        surfaceContainer = Color(0xFFF2F4F7),
+                        surfaceContainerHigh = Color(0xFFE8ECF1),
+                        surfaceContainerHighest = Color(0xFFDDE2E8)
+                    )
                     else -> base
                 }
             }.getOrNull()
@@ -404,7 +418,7 @@ fun SiftTheme(
     ExpressiveTokens.isMonochrome = isMonochrome
     ExpressiveTokens.isMonochromeDark = darkTheme
 
-    SkylineColors.updateColors(darkTheme, dynamicColor, customHue, lightnessOffset, invertText, context, isAmoled, isMonochrome)
+    SkylineColors.updateColors(darkTheme, dynamicColor, customHue, lightnessOffset, invertText, context, isAmoled, isMonochrome, isCrispLight)
 
     val colorScheme: ColorScheme = when {
         isMonochrome && darkTheme -> darkColorScheme(
@@ -574,7 +588,7 @@ fun SiftTheme(
     }
 
     val expressiveColors = remember(
-        isMonochrome, darkTheme, isAmoled, isCocoa, effectiveHue, lightnessOffset, invertText, colorScheme
+        isMonochrome, darkTheme, isAmoled, isCrispLight, isCocoa, effectiveHue, lightnessOffset, invertText, colorScheme
     ) {
         if (isMonochrome) {
             if (darkTheme) {
@@ -662,9 +676,10 @@ fun SiftTheme(
             }
         } else {
             if (isCocoa) {
-                LightExpressiveColorScheme.copy(
-                    text = if (invertText) Color.White else ExpressiveTokens.LightText,
-                    muted = if (invertText) Color(0xFFCCCCCC) else ExpressiveTokens.LightMuted
+                val baseLight = if (isCrispLight) CrispLightExpressiveColorScheme else LightExpressiveColorScheme
+                baseLight.copy(
+                    text = if (invertText) Color.White else baseLight.text,
+                    muted = if (invertText) Color(0xFFCCCCCC) else baseLight.muted
                 )
             } else {
                 ExpressiveColorScheme(

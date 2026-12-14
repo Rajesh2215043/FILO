@@ -63,10 +63,10 @@ import androidx.graphics.shapes.RoundedPolygon
 import com.filo.filemanager.AppAction
 import com.filo.filemanager.AppState
 import com.filo.filemanager.BackgroundStyle
-import com.filo.filemanager.BuildConfig
 import com.filo.filemanager.CardSurfaceStyle
 import com.filo.filemanager.DarkSurfaceStyle
 import com.filo.filemanager.IconShapeType
+import com.filo.filemanager.LightSurfaceStyle
 import com.filo.filemanager.ListDensity
 import com.filo.filemanager.R
 import com.filo.filemanager.ThemeMode
@@ -128,7 +128,7 @@ private enum class SettingsPage(
     ),
     ABOUT(
         title = "About FILO",
-        subtitle = "v${BuildConfig.VERSION_NAME} · Developer Rajesh & essentials",
+        subtitle = "Developer Rajesh & app essentials",
         icon = Icons.Outlined.Info,
         accent = ExpressiveTokens.OrionTeal,
         polygon = OrionShapes.Cookie12Sided
@@ -318,7 +318,7 @@ private fun SettingsHubContent(
                     letterSpacing = (-0.4).sp
                 )
                 Text(
-                    text = "FILO v${BuildConfig.VERSION_NAME} · %.1f GB free".format(state.storageFreeGb),
+                    text = "FILO · %.1f GB free".format(state.storageFreeGb),
                     fontFamily = LocalAppFont.current,
                     fontSize = 13.sp,
                     color = colors.muted,
@@ -384,11 +384,11 @@ private fun SettingsHubContent(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val themeLabel = when {
-                state.isMonochrome -> "Mono"
-                state.themeMode == ThemeMode.SYSTEM -> "System"
-                state.themeMode == ThemeMode.LIGHT -> "Light"
-                state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED -> "AMOLED"
-                else -> "Dusk"
+                state.isMonochrome -> if (isDarkActive) "Mono Dark" else "Mono Light"
+                state.themeMode == ThemeMode.SYSTEM -> if (isDarkActive) "System (Dark)" else "System (Light)"
+                state.themeMode == ThemeMode.LIGHT -> if (state.lightSurfaceStyle == LightSurfaceStyle.CRISP) "Light (Crisp)" else "Light (Warm)"
+                state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED -> "Dark (AMOLED)"
+                else -> "Dark (Dusk)"
             }
 
             Row(
@@ -396,7 +396,7 @@ private fun SettingsHubContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 QuickToggleTile(
-                    icon = Icons.Outlined.DarkMode,
+                    icon = if (isDarkActive) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
                     title = "Theme",
                     value = themeLabel,
                     checked = isDarkActive,
@@ -412,13 +412,29 @@ private fun SettingsHubContent(
                 )
                 QuickToggleTile(
                     icon = Icons.Outlined.Contrast,
-                    title = "AMOLED",
-                    value = if (state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED) "Pure black" else "Dusk",
-                    checked = state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED && isDarkActive,
-                    enabled = isDarkActive,
+                    title = if (isDarkActive) "AMOLED" else "Light Surface",
+                    value = when {
+                        state.isMonochrome -> "Locked (Mono)"
+                        isDarkActive -> if (state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED) "Pure black" else "Dusk"
+                        else -> if (state.lightSurfaceStyle == LightSurfaceStyle.CRISP) "Crisp white" else "Warm paper"
+                    },
+                    checked = if (isDarkActive) {
+                        state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED && !state.isMonochrome
+                    } else {
+                        state.lightSurfaceStyle == LightSurfaceStyle.CRISP && !state.isMonochrome
+                    },
+                    enabled = !state.isMonochrome,
+                    onDisabledClick = {
+                        onAction(AppAction.ShowToast("Disabled while Absolute Black & White is active"))
+                    },
                     onClick = {
-                        val next = if (state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED) DarkSurfaceStyle.STANDARD else DarkSurfaceStyle.AMOLED
-                        onAction(AppAction.SetDarkSurfaceStyle(next))
+                        if (isDarkActive) {
+                            val next = if (state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED) DarkSurfaceStyle.STANDARD else DarkSurfaceStyle.AMOLED
+                            onAction(AppAction.SetDarkSurfaceStyle(next))
+                        } else {
+                            val next = if (state.lightSurfaceStyle == LightSurfaceStyle.CRISP) LightSurfaceStyle.WARM else LightSurfaceStyle.CRISP
+                            onAction(AppAction.SetLightSurfaceStyle(next))
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -559,7 +575,8 @@ private fun QuickToggleTile(
     checked: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onDisabledClick: (() -> Unit)? = null
 ) {
     val colors = ExpressiveTheme.colors
     val reduced = LocalReducedMotion.current
@@ -598,7 +615,9 @@ private fun QuickToggleTile(
                 if (!checked || !enabled) Modifier.border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
                 else Modifier
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled || onDisabledClick != null) {
+                if (enabled) onClick() else onDisabledClick?.invoke()
+            }
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -894,19 +913,6 @@ private fun AboutHeroBentoCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Box(
-                        modifier = Modifier
-                            .background(fg.copy(alpha = 0.14f), CircleShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
-                            fontFamily = LocalAppFont.current,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = fg
-                        )
-                    }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -1085,7 +1091,7 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = "FILO v${BuildConfig.VERSION_NAME}",
+                    text = "FILO",
                     fontFamily = LocalAppFont.current,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1159,88 +1165,241 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
         }
     }
 
-    // Group 1: Theme & Surfaces
+    // Group 1: Appearance Mode
     LookAndFeelSectionHeader(
-        title = "Theme & Surfaces",
-        subtitle = "Appearance mode, contrast surfaces & card styling"
+        title = "Theme Mode",
+        subtitle = when (state.themeMode) {
+            ThemeMode.SYSTEM -> "Following device setting · ${if (isDarkThemeActive) "Dark Mode" else "Light Mode"} active"
+            ThemeMode.DARK -> "Dark Mode is active"
+            ThemeMode.LIGHT -> "Light Mode is active"
+        }
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val seg0 = orionSegmentedShape(0, 6)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(seg0)
-                .background(colors.container)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.container)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            stringResource(R.string.theme_mode_label),
+            fontFamily = LocalAppFont.current,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.text
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                stringResource(R.string.theme_mode_label),
-                fontFamily = LocalAppFont.current,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.text
+            listOf(
+                Triple(ThemeMode.SYSTEM, stringResource(R.string.theme_system), Icons.Outlined.BrightnessAuto),
+                Triple(ThemeMode.LIGHT, stringResource(R.string.theme_light), Icons.Outlined.LightMode),
+                Triple(ThemeMode.DARK, stringResource(R.string.theme_dark), Icons.Outlined.DarkMode)
+            ).forEach { (mode, label, icon) ->
+                ExpressiveChip(
+                    label = label,
+                    icon = icon,
+                    selected = state.themeMode == mode,
+                    onClick = { onAction(AppAction.SetThemeMode(mode)) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+
+    // Group 2: Dark Mode Options (Strictly separated)
+    val darkOptionsReason = when {
+        !isDarkThemeActive -> "Disabled because Light Mode is active. Switch Theme Mode to Dark (or System in dark mode) to customize Dark Mode surfaces."
+        state.isMonochrome -> "Disabled because Absolute Black & White locks Dark Mode to pure #000000 black."
+        else -> null
+    }
+    val darkSurfaceEnabled = isDarkThemeActive && !state.isMonochrome
+
+    LookAndFeelSectionHeader(
+        title = "Dark Mode Options",
+        subtitle = if (isDarkThemeActive) "Active · Customize Dusk charcoal or AMOLED pure black" else "Inactive · Switch to Dark Mode to enable",
+        badgeText = if (isDarkThemeActive) "Active" else "Disabled",
+        badgeActive = isDarkThemeActive
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.container)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (darkOptionsReason != null) {
+            DisabledReasonBanner(
+                reason = darkOptionsReason,
+                actionLabel = if (!isDarkThemeActive) "Switch to Dark" else null,
+                onActionClick = if (!isDarkThemeActive) {
+                    { onAction(AppAction.SetThemeMode(ThemeMode.DARK)) }
+                } else null
             )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Dark surface style",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (darkSurfaceEnabled) colors.text else colors.text.copy(alpha = 0.45f)
+                    )
+                    Text(
+                        text = when {
+                            !isDarkThemeActive -> "Disabled in Light Mode — requires Dark Mode"
+                            state.isMonochrome -> "Locked to pure black by Monochrome mode"
+                            state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED -> "AMOLED pure #000000 black background active"
+                            else -> "Warm Dusk charcoal surfaces active"
+                        },
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        color = colors.muted.copy(alpha = if (darkSurfaceEnabled) 1f else 0.55f)
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(
-                    Triple(ThemeMode.SYSTEM, stringResource(R.string.theme_system), Icons.Outlined.BrightnessAuto),
-                    Triple(ThemeMode.LIGHT, stringResource(R.string.theme_light), Icons.Outlined.LightMode),
-                    Triple(ThemeMode.DARK, stringResource(R.string.theme_dark), Icons.Outlined.DarkMode)
-                ).forEach { (mode, label, icon) ->
-                    ExpressiveChip(
-                        label = label,
-                        icon = icon,
-                        selected = state.themeMode == mode,
-                        onClick = { onAction(AppAction.SetThemeMode(mode)) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                ExpressiveChip(
+                    label = "Warm Dusk",
+                    icon = Icons.Outlined.NightsStay,
+                    selected = state.darkSurfaceStyle == DarkSurfaceStyle.STANDARD,
+                    enabled = darkSurfaceEnabled,
+                    onClick = { onAction(AppAction.SetDarkSurfaceStyle(DarkSurfaceStyle.STANDARD)) },
+                    modifier = Modifier.weight(1f)
+                )
+                ExpressiveChip(
+                    label = "AMOLED Black",
+                    icon = Icons.Outlined.Contrast,
+                    selected = state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED,
+                    enabled = darkSurfaceEnabled,
+                    onClick = { onAction(AppAction.SetDarkSurfaceStyle(DarkSurfaceStyle.AMOLED)) },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
+    }
 
-        val seg1 = orionSegmentedShape(1, 6)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(seg1)
-                .background(colors.container)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.amoled_black),
-                    fontFamily = LocalAppFont.current,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (isDarkThemeActive) colors.text else colors.text.copy(alpha = 0.45f)
-                )
-                Text(
-                    text = if (isDarkThemeActive) stringResource(R.string.amoled_black_subtitle) else stringResource(R.string.amoled_black_disabled_subtitle),
-                    fontFamily = LocalAppFont.current,
-                    fontSize = 12.sp,
-                    color = colors.muted.copy(alpha = if (isDarkThemeActive) 1f else 0.45f)
-                )
-            }
-            ExpressiveSwitch(
-                checked = state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED,
-                onCheckedChange = {
-                    onAction(AppAction.SetDarkSurfaceStyle(if (it) DarkSurfaceStyle.AMOLED else DarkSurfaceStyle.STANDARD))
-                },
-                enabled = isDarkThemeActive
+    // Group 3: Light Mode Options (Strictly separated)
+    val lightOptionsReason = when {
+        isDarkThemeActive -> "Disabled because Dark Mode is active. Switch Theme Mode to Light (or System in light mode) to customize Light Mode surfaces."
+        state.isMonochrome -> "Disabled because Absolute Black & White locks Light Mode to pure #FFFFFF white."
+        else -> null
+    }
+    val lightSurfaceEnabled = !isDarkThemeActive && !state.isMonochrome
+
+    LookAndFeelSectionHeader(
+        title = "Light Mode Options",
+        subtitle = if (!isDarkThemeActive) "Active · Customize Warm Paper or Crisp White surfaces" else "Inactive · Switch to Light Mode to enable",
+        badgeText = if (!isDarkThemeActive) "Active" else "Disabled",
+        badgeActive = !isDarkThemeActive
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.container)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (lightOptionsReason != null) {
+            DisabledReasonBanner(
+                reason = lightOptionsReason,
+                actionLabel = if (isDarkThemeActive) "Switch to Light" else null,
+                onActionClick = if (isDarkThemeActive) {
+                    { onAction(AppAction.SetThemeMode(ThemeMode.LIGHT)) }
+                } else null
             )
         }
 
-        val seg2 = orionSegmentedShape(2, 6)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Light surface style",
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (lightSurfaceEnabled) colors.text else colors.text.copy(alpha = 0.45f)
+            )
+            Text(
+                text = when {
+                    isDarkThemeActive -> "Disabled in Dark Mode — requires Light Mode"
+                    state.isMonochrome -> "Locked to pure white by Monochrome mode"
+                    state.lightSurfaceStyle == LightSurfaceStyle.CRISP -> "Crisp #FFFFFF pure white background active"
+                    else -> "Soft warm alabaster paper surfaces active"
+                },
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.sp,
+                color = colors.muted.copy(alpha = if (lightSurfaceEnabled) 1f else 0.55f)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ExpressiveChip(
+                    label = "Warm Paper",
+                    icon = Icons.Outlined.WbSunny,
+                    selected = state.lightSurfaceStyle == LightSurfaceStyle.WARM,
+                    enabled = lightSurfaceEnabled,
+                    onClick = { onAction(AppAction.SetLightSurfaceStyle(LightSurfaceStyle.WARM)) },
+                    modifier = Modifier.weight(1f)
+                )
+                ExpressiveChip(
+                    label = "Crisp White",
+                    icon = Icons.Outlined.LightMode,
+                    selected = state.lightSurfaceStyle == LightSurfaceStyle.CRISP,
+                    enabled = lightSurfaceEnabled,
+                    onClick = { onAction(AppAction.SetLightSurfaceStyle(LightSurfaceStyle.CRISP)) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+
+    // Group 4: Color & Accent
+    LookAndFeelSectionHeader(
+        title = "Color & Accent",
+        subtitle = "Palette mode, Material You, accent hue & surface balance"
+    )
+
+    val accentEnabled = !state.isMonochrome && !state.useDynamicSystemTheme
+    val accentDisabledReason = when {
+        state.isMonochrome -> "Disabled because Absolute Black & White (Monochrome) removes all accent colors."
+        state.useDynamicSystemTheme -> "Disabled because Material You Dynamic Theme automatically derives accent colors from your wallpaper."
+        else -> null
+    }
+    val brightnessEnabled = !state.isMonochrome &&
+        !(isDarkThemeActive && state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED) &&
+        !(!isDarkThemeActive && state.lightSurfaceStyle == LightSurfaceStyle.CRISP)
+    val brightnessDisabledReason = when {
+        state.isMonochrome -> "Disabled: Monochrome uses fixed pure black & white contrast."
+        isDarkThemeActive && state.darkSurfaceStyle == DarkSurfaceStyle.AMOLED -> "Disabled: AMOLED Black locks background brightness to #000000."
+        !isDarkThemeActive && state.lightSurfaceStyle == LightSurfaceStyle.CRISP -> "Disabled: Crisp White locks background brightness to #FFFFFF."
+        else -> "Fine-tune background & card contrast"
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val c0 = orionSegmentedShape(0, 5)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(seg2)
+                .clip(c0)
                 .background(colors.container)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1267,12 +1426,20 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             )
         }
 
-        val seg3 = orionSegmentedShape(3, 6)
+        val c1 = orionSegmentedShape(1, 5)
+        val dynamicEnabled = !state.isMonochrome
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(seg3)
+                .clip(c1)
                 .background(colors.container)
+                .then(
+                    if (!dynamicEnabled) {
+                        Modifier.clickable {
+                            onAction(AppAction.ShowToast("Turn off Absolute Black & White first to enable Material You"))
+                        }
+                    } else Modifier
+                )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1287,22 +1454,27 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
                         fontFamily = LocalAppFont.current,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.text
+                        color = if (dynamicEnabled) colors.text else colors.text.copy(alpha = 0.45f)
                     )
                     Text(
-                        stringResource(R.string.use_system_theme_color),
+                        text = if (dynamicEnabled) {
+                            stringResource(R.string.use_system_theme_color)
+                        } else {
+                            "Disabled: Turn off Absolute Black & White to use wallpaper colors"
+                        },
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.sp,
-                        color = colors.muted
+                        color = colors.muted.copy(alpha = if (dynamicEnabled) 1f else 0.55f)
                     )
                 }
                 ExpressiveSwitch(
                     checked = state.useDynamicSystemTheme,
-                    onCheckedChange = { onAction(AppAction.SetDynamicSystemTheme(it)) }
+                    onCheckedChange = { onAction(AppAction.SetDynamicSystemTheme(it)) },
+                    enabled = dynamicEnabled
                 )
             }
 
-            if (state.useDynamicSystemTheme) {
+            if (state.useDynamicSystemTheme && dynamicEnabled) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1329,11 +1501,180 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val seg4 = orionSegmentedShape(4, 6)
+        val c2 = orionSegmentedShape(2, 5)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(seg4)
+                .clip(c2)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Accent presets",
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (accentEnabled) colors.text else colors.muted.copy(alpha = 0.55f)
+            )
+            if (accentDisabledReason != null) {
+                Text(
+                    text = accentDisabledReason,
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.sp,
+                    color = colors.muted.copy(alpha = 0.75f)
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val presets = listOf(14f, 262f, 178f, 44f, 340f, 104f, 210f, 290f, 150f, 32f)
+                presets.forEach { hue ->
+                    val color = hsl(hue, 65f, 66f)
+                    val isActive = abs(state.themeHue - hue) < 1f && accentEnabled
+                    val cookieShape = rememberIconShape(lobes = 8, amplitude = 0.08f)
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(cookieShape)
+                            .background(if (accentEnabled) color else color.copy(alpha = 0.30f))
+                            .clickable {
+                                if (accentEnabled) {
+                                    onAction(AppAction.SetThemeHue(hue))
+                                } else {
+                                    onAction(AppAction.ShowToast(accentDisabledReason ?: "Accent presets are currently disabled"))
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isActive) {
+                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        val c3 = orionSegmentedShape(3, 5)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(c3)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Custom accent hue",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (accentEnabled) colors.text else colors.muted.copy(alpha = 0.55f)
+                    )
+                    if (accentDisabledReason != null) {
+                        Text(
+                            text = accentDisabledReason,
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 12.sp,
+                            color = colors.muted.copy(alpha = 0.75f)
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(hsl(state.themeHue, 68f, 62f).copy(alpha = if (accentEnabled) 1f else 0.35f))
+                    )
+                    Text(
+                        text = "${state.themeHue.toInt()}°",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.muted.copy(alpha = if (accentEnabled) 1f else 0.5f)
+                    )
+                }
+            }
+            ExpressiveSlider(
+                value = state.themeHue.coerceIn(0f, 360f),
+                onValueChange = { onAction(AppAction.SetThemeHue(it)) },
+                valueRange = 0f..360f,
+                enabled = accentEnabled
+            )
+        }
+
+        val c4 = orionSegmentedShape(4, 5)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(c4)
+                .background(colors.container)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Surface brightness balance",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (brightnessEnabled) colors.text else colors.muted.copy(alpha = 0.55f)
+                    )
+                    Text(
+                        text = brightnessDisabledReason,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        color = colors.muted.copy(alpha = if (brightnessEnabled) 1f else 0.75f)
+                    )
+                }
+                Text(
+                    text = "%+.0f".format(state.themeLightnessOffset),
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent.copy(alpha = if (brightnessEnabled) 1f else 0.45f)
+                )
+            }
+            ExpressiveSlider(
+                value = state.themeLightnessOffset.coerceIn(-10f, 10f),
+                onValueChange = { onAction(AppAction.SetThemeLightnessOffset(it)) },
+                valueRange = -10f..10f,
+                enabled = brightnessEnabled
+            )
+        }
+    }
+
+    // Group 5: Canvas & Cards
+    LookAndFeelSectionHeader(
+        title = "Canvas & Cards",
+        subtitle = "Background decoration and card border treatment"
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val cv0 = orionSegmentedShape(0, 2)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cv0)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1360,11 +1701,11 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             }
         }
 
-        val seg5 = orionSegmentedShape(5, 6)
+        val cv1 = orionSegmentedShape(1, 2)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(seg5)
+                .clip(cv1)
                 .background(colors.container)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1389,150 +1730,6 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
                     )
                 }
             }
-        }
-    }
-
-    // Group 2: Colors & Contrast
-    LookAndFeelSectionHeader(
-        title = "Colors & Contrast",
-        subtitle = "Accent color presets, custom hue & surface balance"
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val g2s0 = orionSegmentedShape(0, 3)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(g2s0)
-                .background(colors.container)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Accent presets",
-                fontFamily = LocalAppFont.current,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (state.useDynamicSystemTheme) colors.muted.copy(alpha = 0.45f) else colors.text
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val presets = listOf(14f, 262f, 178f, 44f, 340f, 104f, 210f, 290f, 150f, 32f)
-                presets.forEach { hue ->
-                    val color = hsl(hue, 65f, 66f)
-                    val isActive = abs(state.themeHue - hue) < 1f && !state.useDynamicSystemTheme
-                    val cookieShape = rememberIconShape(lobes = 8, amplitude = 0.08f)
-
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(cookieShape)
-                            .background(if (state.useDynamicSystemTheme) color.copy(alpha = 0.35f) else color)
-                            .clickable(enabled = !state.useDynamicSystemTheme) { onAction(AppAction.SetThemeHue(hue)) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isActive) {
-                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        val g2s1 = orionSegmentedShape(1, 3)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(g2s1)
-                .background(colors.container)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Custom accent hue",
-                    fontFamily = LocalAppFont.current,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (state.useDynamicSystemTheme) colors.muted.copy(alpha = 0.45f) else colors.text
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(hsl(state.themeHue, 68f, 62f))
-                    )
-                    Text(
-                        text = "${state.themeHue.toInt()}°",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.muted
-                    )
-                }
-            }
-            ExpressiveSlider(
-                value = state.themeHue.coerceIn(0f, 360f),
-                onValueChange = { onAction(AppAction.SetThemeHue(it)) },
-                valueRange = 0f..360f,
-                enabled = !state.useDynamicSystemTheme
-            )
-        }
-
-        val g2s2 = orionSegmentedShape(2, 3)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(g2s2)
-                .background(colors.container)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Surface brightness balance",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.text
-                    )
-                    Text(
-                        text = "Fine-tune background & card contrast",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 12.sp,
-                        color = colors.muted
-                    )
-                }
-                Text(
-                    text = "%+.0f".format(state.themeLightnessOffset),
-                    fontFamily = LocalAppFont.current,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.accent
-                )
-            }
-            ExpressiveSlider(
-                value = state.themeLightnessOffset.coerceIn(-10f, 10f),
-                onValueChange = { onAction(AppAction.SetThemeLightnessOffset(it)) },
-                valueRange = -10f..10f
-            )
         }
     }
 
@@ -1973,7 +2170,9 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
 @Composable
 private fun LookAndFeelSectionHeader(
     title: String,
-    subtitle: String
+    subtitle: String,
+    badgeText: String? = null,
+    badgeActive: Boolean = true
 ) {
     val colors = ExpressiveTheme.colors
     Column(
@@ -1982,19 +2181,95 @@ private fun LookAndFeelSectionHeader(
             .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 0.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(
-            text = title,
-            fontFamily = LocalAppFont.current,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.text
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                fontFamily = LocalAppFont.current,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.text
+            )
+            if (badgeText != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (badgeActive) colors.accent.copy(alpha = 0.16f)
+                            else colors.card
+                        )
+                        .padding(horizontal = 9.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (badgeActive) colors.accent else colors.muted
+                    )
+                }
+            }
+        }
         Text(
             text = subtitle,
             fontFamily = LocalAppFont.current,
             fontSize = 12.sp,
             color = colors.muted
         )
+    }
+}
+
+@Composable
+private fun DisabledReasonBanner(
+    reason: String,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null
+) {
+    val colors = ExpressiveTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.card)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Info,
+            contentDescription = null,
+            tint = colors.muted,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = reason,
+            fontFamily = LocalAppFont.current,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = colors.muted,
+            modifier = Modifier.weight(1f)
+        )
+        if (actionLabel != null && onActionClick != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.accent.copy(alpha = 0.16f))
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = actionLabel,
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent
+                )
+            }
+        }
     }
 }
 
@@ -2519,7 +2794,7 @@ private fun SettingsNearbyShareContent(
 @Composable
 private fun SettingsViewersContent(state: AppState, onAction: (AppAction) -> Unit) {
     val rows = listOf(
-        Triple("Text / PDF", state.viewerTextPdf, "Text/PDF"),
+        Triple("Docs, PDF & Office", state.viewerTextPdf, "Text/PDF"),
         Triple("Music", state.viewerMusic, "Music"),
         Triple("Image", state.viewerImage, "Image"),
         Triple("Video", state.viewerVideo, "Video")
@@ -2829,7 +3104,7 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
     fun openEmail(email: String) {
         try {
             val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$email")).apply {
-                putExtra(Intent.EXTRA_SUBJECT, "FILO v${BuildConfig.VERSION_NAME} Feedback")
+                putExtra(Intent.EXTRA_SUBJECT, "FILO Feedback")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
@@ -2990,7 +3265,7 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
                     color = greetFg
                 )
                 Text(
-                    text = "Thank you for choosing FILO v${BuildConfig.VERSION_NAME}",
+                    text = "Thank you for choosing FILO",
                     fontFamily = LocalAppFont.current,
                     fontSize = 12.sp,
                     color = greetFg.copy(alpha = 0.78f)
@@ -3044,11 +3319,11 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             AboutEssentialTile(
-                icon = Icons.Outlined.NewReleases,
+                icon = Icons.Outlined.FolderSpecial,
                 accent = ExpressiveTokens.OrionBlue,
-                label = "Version",
-                value = "v${BuildConfig.VERSION_NAME}",
-                detail = "Build ${BuildConfig.VERSION_CODE}",
+                label = "Storage",
+                value = "Local & OTG",
+                detail = "Direct & SAF access",
                 modifier = Modifier.weight(1f)
             )
             AboutEssentialTile(
@@ -3107,7 +3382,7 @@ private fun SettingsAboutContent(onAction: (AppAction) -> Unit) {
                 color = colors.muted
             )
             Text(
-                text = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · FILO v${BuildConfig.VERSION_NAME}",
+                text = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · FILO",
                 fontFamily = LocalAppFont.current,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,

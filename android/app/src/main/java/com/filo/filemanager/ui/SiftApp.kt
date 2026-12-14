@@ -132,6 +132,7 @@ fun SiftApp(
     SiftTheme(
         darkTheme = isDark,
         darkSurfaceStyle = state.darkSurfaceStyle,
+        lightSurfaceStyle = state.lightSurfaceStyle,
         isMonochrome = state.isMonochrome,
         dynamicColor = state.useDynamicSystemTheme,
         customHue = state.themeHue,
@@ -377,32 +378,76 @@ fun SiftApp(
                         onShowToast = { msg -> onAction(AppAction.ShowToast(msg)) }
                     )
                 } else {
-                    val isPdfOrDocx = viewingExt == "pdf" || viewingExt == "docx"
+                    val isDocumentViewerFile = viewingExt in setOf("pdf", "pptx", "pptm", "ppt", "ppsx", "pps", "odp")
+                    val isRichDocumentFile = viewingExt in setOf("docx", "doc", "rtf", "odt")
+                    val isSpreadsheetFile = viewingExt in setOf("xlsx", "xlsm", "xls", "ods", "csv", "tsv")
                     val isPlainText = viewingExt in TEXT_VIEWABLE_EXTENSIONS ||
                         (viewingExt.isEmpty() && viewingFile.name.startsWith("."))
-                    when {
-                        isPdfOrDocx -> {
-                            DocumentViewerScreen(
-                                fileItem = viewingFile,
-                                onClose = { onAction(AppAction.CloseFileViewer) },
-                                onAction = onAction,
-                                cornerRoundness = state.cornerRoundness
-                            )
-                        }
-                        isPlainText || viewingFile.type == "doc" -> {
-                            TextEditorViewerScreen(
-                                fileItem = viewingFile,
-                                onClose = { onAction(AppAction.CloseFileViewer) },
-                                onAction = onAction,
-                                onFileSaved = { onAction(AppAction.Reload) }
-                            )
-                        }
-                        else -> {
-                            FileViewerScreen(
-                                fileItem = viewingFile,
-                                onClose = { onAction(AppAction.CloseFileViewer) },
-                                cornerRoundness = state.cornerRoundness
-                            )
+                    val isViewerDark = when (state.viewerThemeMode) {
+                        com.filo.filemanager.ViewerThemeMode.SYSTEM -> isDark
+                        com.filo.filemanager.ViewerThemeMode.DARK -> true
+                        com.filo.filemanager.ViewerThemeMode.LIGHT -> false
+                    }
+                    SiftTheme(
+                        darkTheme = isViewerDark,
+                        darkSurfaceStyle = state.darkSurfaceStyle,
+                        lightSurfaceStyle = state.lightSurfaceStyle,
+                        isMonochrome = state.isMonochrome,
+                        dynamicColor = state.useDynamicSystemTheme,
+                        customHue = state.themeHue,
+                        lightnessOffset = state.themeLightnessOffset,
+                        fontStyle = state.fontStyle,
+                        textDecorations = state.textDecorations,
+                        mainTextScale = state.mainTextScale,
+                        subTextScale = state.subTextScale,
+                        invertText = state.invertText,
+                        cornerRoundness = state.cornerRoundness,
+                        iconShape = state.activeIconShape,
+                        cardSurfaceStyle = state.cardSurfaceStyle,
+                        backgroundStyle = state.backgroundStyle,
+                        listDensity = state.listDensity,
+                        showNavLabels = state.showNavLabels,
+                        showFileExtensions = state.showFileExtensions
+                    ) {
+                        when {
+                            isDocumentViewerFile -> {
+                                DocumentViewerScreen(
+                                    fileItem = viewingFile,
+                                    onClose = { onAction(AppAction.CloseFileViewer) },
+                                    onAction = onAction,
+                                    cornerRoundness = state.cornerRoundness,
+                                    isViewerDark = isViewerDark
+                                )
+                            }
+                            isRichDocumentFile -> {
+                                com.filo.filemanager.ui.office.RichDocumentViewerScreen(
+                                    fileItem = viewingFile,
+                                    onClose = { onAction(AppAction.CloseFileViewer) },
+                                    onAction = onAction
+                                )
+                            }
+                            isSpreadsheetFile -> {
+                                com.filo.filemanager.ui.office.SpreadsheetViewerScreen(
+                                    fileItem = viewingFile,
+                                    onClose = { onAction(AppAction.CloseFileViewer) },
+                                    onAction = onAction
+                                )
+                            }
+                            isPlainText || viewingFile.type == "doc" -> {
+                                TextEditorViewerScreen(
+                                    fileItem = viewingFile,
+                                    onClose = { onAction(AppAction.CloseFileViewer) },
+                                    onAction = onAction,
+                                    onFileSaved = { onAction(AppAction.Reload) }
+                                )
+                            }
+                            else -> {
+                                FileViewerScreen(
+                                    fileItem = viewingFile,
+                                    onClose = { onAction(AppAction.CloseFileViewer) },
+                                    cornerRoundness = state.cornerRoundness
+                                )
+                            }
                         }
                     }
                 }
@@ -603,15 +648,20 @@ fun MainContent(
                 }
             } else if (state.location.startsWith("/")) {
                 val parent = File(state.location).parent
-                val rootPath = Environment.getExternalStorageDirectory().absolutePath
-                if (parent != null && parent.length >= rootPath.length) {
+                val extVol = state.externalVolumes.firstOrNull { vol ->
+                    val r = vol.rawPath ?: return@firstOrNull false
+                    state.location == r || state.location.startsWith("$r/")
+                }
+                val minRoot = extVol?.rawPath ?: state.sdCardPath?.takeIf { state.location.startsWith(it) } ?: Environment.getExternalStorageDirectory().absolutePath
+                if (parent != null && parent.length >= minRoot.length) {
                     onAction(AppAction.SetLocation(parent))
                 } else {
                     onAction(AppAction.SetLocation("home"))
                 }
             } else if (state.location == "drive" || state.location.startsWith("drive_id:") ||
                        state.location == "mega" || state.location.startsWith("mega_id:") ||
-                       state.location == "dropbox" || state.location.startsWith("dropbox_id:")) {
+                       state.location == "dropbox" || state.location.startsWith("dropbox_id:") ||
+                       com.filo.filemanager.data.SafStorageHelper.isSafLocation(state.location)) {
                 onAction(AppAction.NavigateBackInDrive)
             } else {
                 onAction(AppAction.SetLocation("home"))
@@ -1614,7 +1664,7 @@ fun MainContent(
                                         }
                                         ExpressiveTab.BROWSE -> {
                                             val defaultBrowse = android.os.Environment.getExternalStorageDirectory().absolutePath
-                                            val targetStorageId = com.filo.filemanager.getStorageIdForLocation(state.location, state.sdCardPath)
+                                            val targetStorageId = com.filo.filemanager.getStorageIdForLocation(state.location, state.sdCardPath, state.externalVolumes)
                                             val browseTarget = state.storageStates[targetStorageId]?.lastLocation
                                                 ?: state.lastBrowseLocation.ifEmpty { defaultBrowse }
                                             com.filo.filemanager.ui.TabSwitchLatencyTracker.onActionDispatched(browseTarget)

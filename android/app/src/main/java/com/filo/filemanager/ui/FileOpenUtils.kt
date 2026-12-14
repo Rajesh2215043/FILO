@@ -15,9 +15,10 @@ import java.io.File
 import java.util.Locale
 
 private val ARCHIVE_EXTENSIONS = setOf("zip", "rar", "tar", "gz", "bz2", "xz")
-private val EXTERNAL_OFFICE_EXTENSIONS = setOf("xlsx", "xls", "pptx", "ppt", "doc", "ods", "odp", "rtf")
+private val RICH_DOCUMENT_EXTENSIONS = setOf("docx", "doc", "rtf", "odt")
+private val OFFICE_VIEWABLE_EXTENSIONS = setOf("pptx", "pptm", "ppt", "ppsx", "pps", "odp", "xlsx", "xlsm", "xls", "ods", "csv", "tsv")
 val TEXT_VIEWABLE_EXTENSIONS = setOf(
-    "txt", "json", "md", "markdown", "csv", "tsv", "xml", "log",
+    "txt", "json", "md", "markdown", "xml", "log",
     "kt", "kts", "java", "py", "js", "jsx", "ts", "tsx", "css", "scss",
     "html", "htm", "yaml", "yml", "ini", "conf", "cfg", "properties",
     "toml", "sh", "bash", "zsh", "sql", "gradle", "env", "gitignore",
@@ -46,17 +47,7 @@ fun handleFileOpen(
     }
     val ext = file.name.substringAfterLast('.', "").lowercase(Locale.getDefault())
 
-    if (ext in EXTERNAL_OFFICE_EXTENSIONS) {
-        if (state.query.isNotEmpty()) {
-            focusManager.clearFocus()
-            onAction(AppAction.SetQuery(""))
-        }
-        val mime = getMimeTypeForFile(file.name)
-        openFileInExternalApp(context, file, mime) { msg -> onAction(AppAction.ShowToast(msg)) }
-        return
-    }
-
-    if (ext == "pdf" || ext == "docx" || file.type == "image" || ext in TEXT_VIEWABLE_EXTENSIONS) {
+    if (ext == "pdf" || ext in RICH_DOCUMENT_EXTENSIONS || ext in OFFICE_VIEWABLE_EXTENSIONS || file.type == "image" || ext in TEXT_VIEWABLE_EXTENSIONS) {
         if (file.type == "image" && isExternalViewerPref(state.viewerImage)) {
             if (state.query.isNotEmpty()) {
                 focusManager.clearFocus()
@@ -112,7 +103,12 @@ fun handleFileOpen(
         }
     } else if (file.name.endsWith(".apk", ignoreCase = true)) {
         try {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(file.path))
+            val apkFile = if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(file.path)) {
+                com.filo.filemanager.data.SafStorageHelper.stageSafFileToCache(context, file.path, file.name) ?: File(file.path)
+            } else {
+                File(file.path)
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -152,21 +148,25 @@ fun getMimeTypeForFile(fileName: String): String {
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         "doc" -> "application/msword"
         "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "xlsm" -> "application/vnd.ms-excel.sheet.macroEnabled.12"
         "xls" -> "application/vnd.ms-excel"
         "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        "ppt" -> "application/vnd.ms-powerpoint"
+        "pptm" -> "application/vnd.ms-powerpoint.presentation.macroEnabled.12"
+        "ppsx" -> "application/vnd.openxmlformats-officedocument.presentationml.slideshow"
+        "ppt", "pps" -> "application/vnd.ms-powerpoint"
         "ods" -> "application/vnd.oasis.opendocument.spreadsheet"
         "odp" -> "application/vnd.oasis.opendocument.presentation"
         "odt" -> "application/vnd.oasis.opendocument.text"
         "rtf" -> "application/rtf"
         "epub" -> "application/epub+zip"
         "csv" -> "text/csv"
+        "tsv" -> "text/tab-separated-values"
         "html", "htm" -> "text/html"
         "xml" -> "text/xml"
         "json" -> "application/json"
         "vcf" -> "text/x-vcard"
         "ics" -> "text/calendar"
-        "txt", "log", "md", "markdown", "kt", "kts", "java", "py", "js", "jsx", "ts", "tsx", "css", "scss", "sh", "bash", "zsh", "properties", "conf", "cfg", "ini", "yaml", "yml", "toml", "sql", "gradle", "env", "gitignore", "bat", "ps1", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "swift", "pro", "tsv" -> "text/plain"
+        "txt", "log", "md", "markdown", "kt", "kts", "java", "py", "js", "jsx", "ts", "tsx", "css", "scss", "sh", "bash", "zsh", "properties", "conf", "cfg", "ini", "yaml", "yml", "toml", "sql", "gradle", "env", "gitignore", "bat", "ps1", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "swift", "pro" -> "text/plain"
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "webp" -> "image/webp"
@@ -240,6 +240,12 @@ fun openFileInExternalApp(
 
         val uri: Uri = when {
             file.path.startsWith("content://") -> Uri.parse(file.path)
+            com.filo.filemanager.data.SafStorageHelper.isSafLocation(file.path) -> {
+                com.filo.filemanager.data.SafStorageHelper.toContentUri(file.path) ?: run {
+                    notifyUser("Unable to resolve external storage file URI")
+                    return
+                }
+            }
             file.path.startsWith("/") -> {
                 val localFile = File(file.path)
                 if (!localFile.exists()) {

@@ -33,15 +33,15 @@ private val thumbImageExts = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "
 private val thumbVideoExts = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v")
 private val thumbAudioExts = setOf("mp3", "flac", "wav", "m4a", "ogg", "aac", "opus", "wma")
 private val thumbDocExts = setOf("doc", "docx", "txt", "rtf", "odt")
-private val thumbAllDocExts = setOf("pdf", "doc", "docx", "txt", "xls", "xlsx", "ppt", "pptx", "rtf", "odt")
-private val thumbSpreadsheetExts = setOf("xls", "xlsx", "csv")
-private val thumbSlideExts = setOf("ppt", "pptx")
+private val thumbAllDocExts = setOf("pdf", "doc", "docx", "txt", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "csv", "tsv", "rtf", "odt", "md", "xml", "html", "htm")
+private val thumbSpreadsheetExts = setOf("xls", "xlsx", "xlsm", "ods", "csv", "tsv")
+private val thumbSlideExts = setOf("ppt", "pptx", "pptm", "pps", "ppsx", "odp")
 private val thumbApkExts = setOf("apk", "xapk", "apks")
 private val thumbArchiveExts = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
 private val thumbPreviewExts = setOf(
     "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif",
     "mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v",
-    "pdf", "docx", "pptx", "xlsx", "apk"
+    "pdf", "docx", "pptx", "pptm", "ppt", "ppsx", "pps", "odp", "xlsx", "xlsm", "apk"
 )
 private val thumbTypes = setOf("image", "video", "doc")
 

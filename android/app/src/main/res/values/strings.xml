@@ -330,9 +330,9 @@
 
     <string name="amoled_black">AMOLED black</string>
     <string name="amoled_black_subtitle">True black background for OLED screens — dark theme only.</string>
-    <string name="amoled_black_disabled_subtitle">Only applies to dark theme</string>
+    <string name="amoled_black_disabled_subtitle">Disabled in Light mode — switch Theme Mode to Dark to use AMOLED</string>
     <string name="monochrome_black_white">Absolute Black &amp; White</string>
-    <string name="monochrome_black_white_subtitle">Pure AMOLED pitch black and stark white monochrome styling.</string>
+    <string name="monochrome_black_white_subtitle">High-contrast pitch black &amp; white in Dark mode, pure white &amp; black in Light mode.</string>
 
     <string name="nav_home">Home</string>
     <string name="nav_browse">Browse</string>

@@ -122,6 +122,7 @@ fun ExpressiveHomeScreen(
         state.sdCardPath,
         state.sdCardStorageFreeGb,
         state.sdCardStorageTotalGb,
+        state.externalVolumes,
         state.isGoogleDriveAuthenticated,
         state.googleDriveAccountEmail,
         state.driveStorageTotalBytes,
@@ -406,13 +407,13 @@ fun ExpressiveHomeScreen(
 
     // Storage Switcher Bottom Sheet
     if (showStorageSheet) {
-        val currentStId = com.filo.filemanager.getStorageIdForLocation(state.location, state.sdCardPath)
+        val currentStId = com.filo.filemanager.getStorageIdForLocation(state.location, state.sdCardPath, state.externalVolumes)
         StorageSwitcherBottomSheet(
             state = state,
             currentStorageId = currentStId,
             onDismissRequest = { showStorageSheet = false },
             onSelectStorage = { location ->
-                val stId = com.filo.filemanager.getStorageIdForLocation(location, state.sdCardPath)
+                val stId = com.filo.filemanager.getStorageIdForLocation(location, state.sdCardPath, state.externalVolumes)
                 onAction(AppAction.SwitchToStorage(stId, location))
                 showStorageSheet = false
             }
@@ -480,7 +481,9 @@ data class ConnectedStorageItem(
     val location: String,
     val icon: ImageVector,
     val category: String,
-    val gaugeColor: Color
+    val gaugeColor: Color,
+    val needsSafPermission: Boolean = false,
+    val externalVolume: com.filo.filemanager.data.StorageVolumeInfo? = null
 )
 
 fun getConnectedStorages(state: AppState): ImmutableList<ConnectedStorageItem> {
@@ -501,21 +504,49 @@ fun getConnectedStorages(state: AppState): ImmutableList<ConnectedStorageItem> {
         )
     )
 
-    val sdLoc = state.sdCardPath ?: "sd"
-    if (state.sdCardStorageTotalGb > 0f || (state.sdCardPath != null && state.sdCardPath != "sd")) {
-        items.add(
-            ConnectedStorageItem(
-                id = "sd",
-                name = "SD Card",
-                detail = "%.1f GB free".format(state.sdCardStorageFreeGb),
-                totalGb = state.sdCardStorageTotalGb.coerceAtLeast(0.1f),
-                freeGb = state.sdCardStorageFreeGb.coerceAtLeast(0f),
-                location = sdLoc,
-                icon = Icons.Outlined.SdCard,
-                category = "large",
-                gaugeColor = ExpressiveTokens.OrionAmber
+    if (state.externalVolumes.isNotEmpty()) {
+        state.externalVolumes.forEach { vol ->
+            val icon = if (vol.isUsbOtg) Icons.Outlined.Usb else Icons.Outlined.SdCard
+            val color = if (vol.isUsbOtg) ExpressiveTokens.OrionSky else ExpressiveTokens.OrionAmber
+            val detail = when {
+                vol.needsSafPermission -> "Tap to grant folder access"
+                vol.totalGb > 0f -> "%.1f GB free".format(vol.freeGb)
+                vol.isUsbOtg -> "USB OTG Drive"
+                else -> "External Storage"
+            }
+            items.add(
+                ConnectedStorageItem(
+                    id = vol.id,
+                    name = vol.label,
+                    detail = detail,
+                    totalGb = vol.totalGb,
+                    freeGb = vol.freeGb,
+                    location = vol.path,
+                    icon = icon,
+                    category = "large",
+                    gaugeColor = color,
+                    needsSafPermission = vol.needsSafPermission,
+                    externalVolume = vol
+                )
             )
-        )
+        }
+    } else {
+        val sdLoc = state.sdCardPath ?: "sd"
+        if (state.sdCardStorageTotalGb > 0f || (state.sdCardPath != null && state.sdCardPath != "sd")) {
+            items.add(
+                ConnectedStorageItem(
+                    id = "sd",
+                    name = "SD Card",
+                    detail = "%.1f GB free".format(state.sdCardStorageFreeGb),
+                    totalGb = state.sdCardStorageTotalGb.coerceAtLeast(0.1f),
+                    freeGb = state.sdCardStorageFreeGb.coerceAtLeast(0f),
+                    location = sdLoc,
+                    icon = Icons.Outlined.SdCard,
+                    category = "large",
+                    gaugeColor = ExpressiveTokens.OrionAmber
+                )
+            )
+        }
     }
 
     return items.toImmutableList()
@@ -534,7 +565,12 @@ fun ExpressiveStorageCard(
     onAction: (AppAction) -> Unit = {}
 ) {
     val colors = ExpressiveTheme.colors
-    val storageList = storages ?: remember(state.storageFreeGb, state.storageTotalGb, state.sdCardPath) {
+    val storageList = storages ?: remember(
+        state.storageFreeGb,
+        state.storageTotalGb,
+        state.sdCardPath,
+        state.externalVolumes
+    ) {
         getConnectedStorages(state)
     }
     val pagerState = rememberPagerState(pageCount = { storageList.size })
@@ -577,8 +613,16 @@ fun ExpressiveStorageCard(
                     .fillMaxWidth()
                     .height(178.dp)
                     .orionSpringClick(cardShape) {
-                        val stId = com.filo.filemanager.getStorageIdForLocation(storage.location, state.sdCardPath)
-                        onAction(AppAction.SwitchToStorage(stId, storage.location))
+                        if (storage.needsSafPermission && storage.externalVolume != null) {
+                            onAction(AppAction.RequestExternalVolumeSafAccess(storage.externalVolume))
+                        } else {
+                            val stId = com.filo.filemanager.getStorageIdForLocation(
+                                storage.location,
+                                state.sdCardPath,
+                                state.externalVolumes
+                            )
+                            onAction(AppAction.SwitchToStorage(stId, storage.location))
+                        }
                     }
                     .background(cardBg, cardShape)
                     .clipToBounds()
@@ -1074,7 +1118,8 @@ fun StorageSwitcherBottomSheet(
         state.storageTotalGb,
         state.sdCardPath,
         state.sdCardStorageFreeGb,
-        state.sdCardStorageTotalGb
+        state.sdCardStorageTotalGb,
+        state.externalVolumes
     ) {
         getConnectedStorages(state)
     }
@@ -1117,7 +1162,7 @@ fun StorageSwitcherBottomSheet(
             ) {
                 storages.forEachIndexed { idx, storage ->
                     val isSelected = currentStorageId != null && storage.id == currentStorageId
-                    val isCloudOrNetwork = storage.id != "internal" && storage.id != "sd"
+                    val isCloudOrNetwork = storage.id != "internal" && storage.id != "sd" && !storage.id.startsWith("usb_") && !storage.id.startsWith("sd_")
                     val itemShape = orionSegmentedShape(idx, storages.size, isSelected)
                     StorageSourceTile(
                         storage = storage,
@@ -1132,7 +1177,7 @@ fun StorageSwitcherBottomSheet(
             }
 
             val cloudStorages = remember(storages) {
-                storages.filter { it.id != "internal" && it.id != "sd" }
+                storages.filter { it.id != "internal" && it.id != "sd" && !it.id.startsWith("usb_") && !it.id.startsWith("sd_") }
             }
             val activeCloudStorage = remember(currentStorageId, cloudStorages) {
                 cloudStorages.find { it.id == currentStorageId } ?: cloudStorages.firstOrNull()

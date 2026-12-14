@@ -146,6 +146,7 @@ fun ExpressiveBrowseScreen(
         state.sdCardPath,
         state.sdCardStorageFreeGb,
         state.sdCardStorageTotalGb,
+        state.externalVolumes,
         state.isGoogleDriveAuthenticated,
         state.googleDriveAccountEmail,
         state.driveStorageTotalBytes,
@@ -166,8 +167,8 @@ fun ExpressiveBrowseScreen(
         connectedStorages.map { BrowseStoragePage.Storage(it) }
     }
 
-    val currentStorageId = remember(state.location, state.sdCardPath) {
-        com.filo.filemanager.getStorageIdForLocation(state.location, state.sdCardPath)
+    val currentStorageId = remember(state.location, state.sdCardPath, state.externalVolumes) {
+        com.filo.filemanager.getStorageIdForLocation(state.location, state.sdCardPath, state.externalVolumes)
     }
 
     val initialPageIndex = remember(pages) {
@@ -199,15 +200,17 @@ fun ExpressiveBrowseScreen(
     }
 
     val currentPageObj = pages.getOrNull(pagerState.currentPage)
-    val isAtRoot = remember(state.location, currentStorageId, state.sdCardPath, state.driveFolderStack, currentPageObj) {
+    val isAtRoot = remember(state.location, currentStorageId, state.sdCardPath, state.driveFolderStack, currentPageObj, activeStorageItem) {
         when (currentPageObj) {
             is BrowseStoragePage.ConnectPrompt -> true
             is BrowseStoragePage.Storage -> {
                 when {
+                    com.filo.filemanager.data.SafStorageHelper.isSafLocation(state.location) ->
+                        com.filo.filemanager.data.SafStorageHelper.isSafRootLocation(state.location) || state.driveFolderStack.isEmpty()
                     currentStorageId == "internal" -> state.location == rootPath || state.location == "home" || !state.location.contains("/")
-                    currentStorageId == "sd" -> {
-                        val sdRoot = state.sdCardPath ?: "sd"
-                        state.location == sdRoot || state.location == "sd"
+                    currentStorageId == "sd" || currentStorageId.startsWith("sd_") || currentStorageId.startsWith("usb_") -> {
+                        val volRoot = activeStorageItem?.location ?: state.sdCardPath ?: "sd"
+                        state.location == volRoot || state.location == "sd"
                     }
                     currentStorageId == "drive" -> state.location == "drive" || state.driveFolderStack.isEmpty()
                     currentStorageId == "mega" -> state.location == "mega" || state.driveFolderStack.isEmpty()
@@ -222,7 +225,11 @@ fun ExpressiveBrowseScreen(
     fun navigateUp() {
         if (state.location.startsWith("/")) {
             val parent = File(state.location).parent
-            val minRoot = if (currentStorageId == "sd" && state.sdCardPath != null) state.sdCardPath!! else rootPath
+            val minRoot = when {
+                currentStorageId == "sd" || currentStorageId.startsWith("sd_") || currentStorageId.startsWith("usb_") ->
+                    activeStorageItem?.externalVolume?.rawPath ?: activeStorageItem?.location ?: state.sdCardPath ?: rootPath
+                else -> rootPath
+            }
             if (parent != null && parent.length >= minRoot.length) {
                 onAction(AppAction.SetLocation(parent))
             } else {
@@ -249,9 +256,10 @@ fun ExpressiveBrowseScreen(
         null -> activeStorageItem?.name ?: "Internal storage"
     }
 
-    val currentStorageRoot = when (currentStorageId) {
-        "internal" -> rootPath
-        "sd" -> state.sdCardPath ?: "sd"
+    val currentStorageRoot = when {
+        currentStorageId == "internal" -> rootPath
+        currentStorageId == "sd" || currentStorageId.startsWith("sd_") || currentStorageId.startsWith("usb_") ->
+            activeStorageItem?.location ?: state.sdCardPath ?: "sd"
         else -> activeStorageItem?.location ?: rootPath
     }
 
@@ -767,7 +775,7 @@ fun ExpressiveBrowseScreen(
             currentStorageId = currentStorageId,
             onDismissRequest = { showStorageSheet = false },
             onSelectStorage = { location ->
-                val stId = com.filo.filemanager.getStorageIdForLocation(location, state.sdCardPath)
+                val stId = com.filo.filemanager.getStorageIdForLocation(location, state.sdCardPath, state.externalVolumes)
                 onAction(AppAction.SwitchToStorage(stId, location))
                 showStorageSheet = false
             }
@@ -832,6 +840,8 @@ internal fun BrowseBreadcrumbs(
         val isLocalPath = currentLocation.startsWith("/")
         val isRoot = if (isLocalPath) {
             currentLocation == rootPath || currentLocation.length <= rootPath.length
+        } else if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(currentLocation)) {
+            com.filo.filemanager.data.SafStorageHelper.isSafRootLocation(currentLocation) || driveFolderStack.isEmpty()
         } else {
             driveFolderStack.isEmpty() && (
                 currentLocation == rootPath ||
@@ -1489,7 +1499,7 @@ private fun fileTypeCategory(name: String): String {
         "jpg", "jpeg", "png", "gif", "webp" -> "images"
         "mp4", "mkv", "mov", "webm" -> "videos"
         "mp3", "flac", "wav", "m4a", "ogg" -> "audio"
-        "pdf", "doc", "docx", "txt" -> "docs"
+        "pdf", "doc", "docx", "rtf", "odt", "txt", "xls", "xlsx", "xlsm", "ods", "csv", "tsv", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "md", "xml", "html", "htm" -> "docs"
         "apk" -> "apps"
         "zip", "rar", "7z", "tar" -> "archives"
         else -> "large"

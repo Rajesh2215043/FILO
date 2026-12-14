@@ -32,7 +32,11 @@ import com.filo.filemanager.data.core.ConflictResolution
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class ViewerThemeMode { SYSTEM, LIGHT, DARK }
+
 enum class DarkSurfaceStyle { STANDARD, AMOLED }
+
+enum class LightSurfaceStyle { WARM, CRISP }
 
 enum class CardSurfaceStyle(val label: String) {
     OUTLINED("Outlined"),
@@ -170,10 +174,30 @@ data class StorageNavState(
     val filter: String = "all"
 )
 
-fun getStorageIdForLocation(location: String, sdCardPath: String? = null): String {
+fun getStorageIdForLocation(
+    location: String,
+    sdCardPath: String? = null,
+    externalVolumes: List<com.filo.filemanager.data.StorageVolumeInfo> = emptyList()
+): String {
+    if (location == "home" || location == "send" || location == "cleaner" || location == "trash" || location == "settings" || location == "about" || location == "vault") {
+        return "internal"
+    }
+    if (externalVolumes.isNotEmpty()) {
+        val safTree = if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(location)) {
+            com.filo.filemanager.data.SafStorageHelper.parseSafLocation(location)?.first?.toString()
+        } else null
+        val matched = externalVolumes.firstOrNull { vol ->
+            location == vol.path ||
+                (!vol.path.startsWith("saf_doc::") && !vol.path.startsWith("usb_pending::") && location.startsWith("${vol.path}/")) ||
+                (vol.rawPath != null && (location == vol.rawPath || location.startsWith("${vol.rawPath}/"))) ||
+                (safTree != null && safTree == vol.safTreeUri)
+        }
+        if (matched != null) return matched.id
+    }
     return when {
-        location == "home" || location == "send" || location == "cleaner" || location == "trash" || location == "settings" || location == "about" || location == "vault" -> "internal"
-        com.filo.filemanager.data.StorageUtils.isSdCardLocation(location, sdCardPath) -> "sd"
+        com.filo.filemanager.data.StorageUtils.isSdCardLocation(location, sdCardPath) -> {
+            externalVolumes.firstOrNull()?.id ?: "sd"
+        }
         location.startsWith("drive") -> "drive"
         location.startsWith("mega") -> "mega"
         location.startsWith("dropbox") -> "dropbox"
@@ -217,8 +241,13 @@ data class AppState(
     val sortPreference: SortPreference = SortPreference(),
     val globalSortPreference: SortPreference = SortPreference(),
     val isFolderSortOverride: Boolean = false,
+    val docsSortBy: DocsSortBy = DocsSortBy.DATE_DESC,
+    val docsGroupBy: DocsGroupBy = DocsGroupBy.DATE,
+    val categorySortBy: ImmutableMap<String, DocsSortBy> = persistentMapOf(),
+    val categoryGroupBy: ImmutableMap<String, DocsGroupBy> = persistentMapOf(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val darkSurfaceStyle: DarkSurfaceStyle = DarkSurfaceStyle.STANDARD,
+    val lightSurfaceStyle: LightSurfaceStyle = LightSurfaceStyle.WARM,
     val isMonochrome: Boolean = false,
     val themeHue: Float = 14f,
     val themeLightnessOffset: Float = 0f,
@@ -249,6 +278,7 @@ data class AppState(
     val sdCardStorageFreeGb: Float = 0f,
     val sdCardStorageTotalGb: Float = 0f,
     val sdCardPath: String? = null,
+    val externalVolumes: ImmutableList<com.filo.filemanager.data.StorageVolumeInfo> = persistentListOf(),
     val storageStates: kotlinx.collections.immutable.PersistentMap<String, StorageNavState> = kotlinx.collections.immutable.persistentMapOf(),
     val driveStorageFreeBytes: Long = 0L,
     val driveStorageTotalBytes: Long = 0L,
@@ -334,6 +364,7 @@ data class AppState(
     val viewerMusic: String = "In-app",
     val viewerImage: String = "In-app",
     val viewerVideo: String = "In-app",
+    val viewerThemeMode: ViewerThemeMode = ViewerThemeMode.SYSTEM,
     // Installed Apps
     val installedApps: ImmutableList<InstalledAppItem> = persistentListOf(),
     val installedAppsLoading: Boolean = false,
@@ -374,6 +405,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _snackbarMessage = MutableSharedFlow<String>()
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
 
+    private val _safVolumeRequest = MutableSharedFlow<com.filo.filemanager.data.StorageVolumeInfo>(extraBufferCapacity = 4)
+    val safVolumeRequest: SharedFlow<com.filo.filemanager.data.StorageVolumeInfo> = _safVolumeRequest.asSharedFlow()
+
+    fun requestExternalVolumeSafAccess(volume: com.filo.filemanager.data.StorageVolumeInfo) {
+        viewModelScope.launch {
+            _safVolumeRequest.emit(volume)
+        }
+    }
+
+    fun onExternalSafGranted(volume: com.filo.filemanager.data.StorageVolumeInfo, treeUri: android.net.Uri) {
+        com.filo.filemanager.data.SafStorageHelper.persistTreeUri(
+            getApplication(),
+            volume.uuid,
+            volume.volumeKey,
+            treeUri
+        )
+        val safRoot = com.filo.filemanager.data.SafStorageHelper.makeSafLocation(treeUri, "ROOT")
+        viewModelScope.launch(Dispatchers.IO) {
+            val externalVols = com.filo.filemanager.data.StorageUtils.getExternalStorageVolumes(getApplication())
+            val primaryExt = externalVols.firstOrNull()
+            withContext(Dispatchers.Main) {
+                _state.update {
+                    it.copy(
+                        externalVolumes = externalVols.toImmutableList(),
+                        sdCardPath = primaryExt?.path ?: safRoot,
+                        sdCardStorageTotalGb = primaryExt?.totalGb ?: it.sdCardStorageTotalGb,
+                        sdCardStorageFreeGb = primaryExt?.freeGb ?: it.sdCardStorageFreeGb
+                    )
+                }
+                setLocation(safRoot, volume.label)
+            }
+        }
+    }
+
+    fun onStorageVolumesChanged() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val externalVols = com.filo.filemanager.data.StorageUtils.getExternalStorageVolumes(getApplication())
+            val primaryExt = externalVols.firstOrNull()
+            val currentLoc = _state.value.location
+            val wasExternal = com.filo.filemanager.data.StorageUtils.isSdCardLocation(currentLoc, _state.value.sdCardPath)
+            val stillMounted = if (!wasExternal) true else {
+                externalVols.any { vol ->
+                    currentLoc == vol.path ||
+                        (!vol.path.startsWith("saf_doc::") && currentLoc.startsWith("${vol.path}/")) ||
+                        (vol.rawPath != null && (currentLoc == vol.rawPath || currentLoc.startsWith("${vol.rawPath}/"))) ||
+                        (com.filo.filemanager.data.SafStorageHelper.isSafLocation(currentLoc) &&
+                            com.filo.filemanager.data.SafStorageHelper.parseSafLocation(currentLoc)?.first?.toString() == vol.safTreeUri)
+                }
+            }
+            updateStorageStats()
+            if (wasExternal && !stillMounted) {
+                withContext(Dispatchers.Main) {
+                    _snackbarMessage.emit("External storage disconnected")
+                    setLocation("home")
+                }
+            } else if (wasExternal && primaryExt != null) {
+                withContext(Dispatchers.Main) {
+                    loadFiles(_state.value.location)
+                }
+            }
+        }
+    }
+
     fun showToast(message: String) {
         viewModelScope.launch {
             _snackbarMessage.emit(message)
@@ -412,6 +506,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val savedTheme = if (prefs.contains("theme_mode")) prefs.getString("theme_mode", "SYSTEM") else (prefs.getString("themeMode", "SYSTEM") ?: "SYSTEM")
         val savedLanguage = prefs.getString("app_language", "device_default") ?: "device_default"
         val savedDarkSurfaceStyle = prefs.getString("dark_surface_style", "STANDARD") ?: "STANDARD"
+        val savedLightSurfaceStyle = prefs.getString("light_surface_style", "WARM") ?: "WARM"
         val rawHue = if (prefs.contains("theme_hue")) prefs.getFloat("theme_hue", 14f) else prefs.getFloat("themeHue", 14f)
         val savedHue = if (rawHue == 262f && !prefs.contains("theme_hue_explicit")) 14f else rawHue
         val savedThemeLightness = prefs.getFloat("theme_lightness", 0f)
@@ -470,8 +565,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sortPreference = initialEffectiveSort,
             globalSortPreference = initialGlobalSort,
             isFolderSortOverride = initialIsOverride,
+            docsSortBy = try {
+                DocsSortBy.valueOf(prefs.getString("docs_sort_by", DocsSortBy.DATE_DESC.name) ?: DocsSortBy.DATE_DESC.name)
+            } catch (_: Exception) { DocsSortBy.DATE_DESC },
+            docsGroupBy = try {
+                DocsGroupBy.valueOf(prefs.getString("docs_group_by", DocsGroupBy.DATE.name) ?: DocsGroupBy.DATE.name)
+            } catch (_: Exception) { DocsGroupBy.DATE },
+            categorySortBy = loadCategorySortMap(),
+            categoryGroupBy = loadCategoryGroupMap(),
             themeMode = try { ThemeMode.valueOf(savedTheme ?: "SYSTEM") } catch(e: Exception) { ThemeMode.SYSTEM },
             darkSurfaceStyle = try { DarkSurfaceStyle.valueOf(savedDarkSurfaceStyle) } catch(e: Exception) { DarkSurfaceStyle.STANDARD },
+            lightSurfaceStyle = try { LightSurfaceStyle.valueOf(savedLightSurfaceStyle) } catch(e: Exception) { LightSurfaceStyle.WARM },
             isMonochrome = prefs.getBoolean("is_monochrome", false),
             currentLanguage = savedLanguage,
             themeHue = savedHue,
@@ -507,6 +611,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             viewerMusic = prefs.getString("viewer_music", "In-app") ?: "In-app",
             viewerImage = prefs.getString("viewer_image", "In-app") ?: "In-app",
             viewerVideo = prefs.getString("viewer_video", "In-app") ?: "In-app",
+            viewerThemeMode = try {
+                ViewerThemeMode.valueOf(prefs.getString("viewer_theme_mode", "SYSTEM") ?: "SYSTEM")
+            } catch (_: Exception) {
+                ViewerThemeMode.SYSTEM
+            },
             homeShortcuts = repository.getHomeShortcuts().toImmutableList(),
             isBiometricEnabled = prefs.getBoolean("lock_biometric_enabled", false),
             isAppLockEnabled = prefs.getBoolean("app_lock_enabled", false),
@@ -759,25 +868,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun updateStorageStats() {
-        try {
-            val stat = StatFs(Environment.getExternalStorageDirectory().path)
-            val bytesTotal = stat.totalBytes
-            val bytesFree = stat.availableBytes
-            val gbTotal = bytesTotal.toFloat() / (1024 * 1024 * 1024)
-            val gbFree = bytesFree.toFloat() / (1024 * 1024 * 1024)
-            
-            val detectedSdPath = com.filo.filemanager.data.StorageUtils.getSdCardPath(getApplication())
-            val (sdGbTotal, sdGbFree) = com.filo.filemanager.data.StorageUtils.getSdCardStats(getApplication(), detectedSdPath)
-            
-            _state.update { it.copy(
-                storageTotalGb = gbTotal, 
-                storageFreeGb = gbFree,
-                sdCardStorageTotalGb = sdGbTotal,
-                sdCardStorageFreeGb = sdGbFree,
-                sdCardPath = detectedSdPath ?: it.sdCardPath
-            ) }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val stat = StatFs(Environment.getExternalStorageDirectory().path)
+                val bytesTotal = stat.totalBytes
+                val bytesFree = stat.availableBytes
+                val gbTotal = bytesTotal.toFloat() / (1024 * 1024 * 1024)
+                val gbFree = bytesFree.toFloat() / (1024 * 1024 * 1024)
+
+                val ctx = getApplication<Application>()
+                val externalVols = com.filo.filemanager.data.StorageUtils.getExternalStorageVolumes(ctx)
+                val primaryExt = externalVols.firstOrNull()
+                val detectedSdPath = primaryExt?.path ?: com.filo.filemanager.data.StorageUtils.getSdCardPath(ctx)
+                val (sdGbTotal, sdGbFree) = if (primaryExt != null && primaryExt.totalGb > 0f) {
+                    primaryExt.totalGb to primaryExt.freeGb
+                } else {
+                    com.filo.filemanager.data.StorageUtils.getSdCardStats(ctx, detectedSdPath)
+                }
+
+                _state.update {
+                    it.copy(
+                        storageTotalGb = gbTotal,
+                        storageFreeGb = gbFree,
+                        sdCardStorageTotalGb = sdGbTotal,
+                        sdCardStorageFreeGb = sdGbFree,
+                        sdCardPath = detectedSdPath,
+                        externalVolumes = externalVols.toImmutableList()
+                    )
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
     }
 
@@ -1474,24 +1595,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLocation(location: String, folderName: String? = null) {
         val current = _state.value
+        if (location.startsWith("usb_pending::")) {
+            val pendingVol = current.externalVolumes.firstOrNull { it.path == location }
+            if (pendingVol != null) {
+                requestExternalVolumeSafAccess(pendingVol)
+            }
+            return
+        }
         val realSd = current.sdCardPath ?: com.filo.filemanager.data.StorageUtils.getSdCardPath(getApplication())
         val effectiveLocation = if ((location == "sd" || location == "sd/" || location == "sd:") && realSd != null) realSd else location
-        val enteringCloudSubfolder = effectiveLocation.startsWith("drive_id:") || effectiveLocation.startsWith("mega_id:") || effectiveLocation.startsWith("dropbox_id:") || effectiveLocation.startsWith("smb_") || effectiveLocation.startsWith("ftp_") || effectiveLocation.startsWith("sftp_") || effectiveLocation.startsWith("webdav_") || effectiveLocation.startsWith("nextcloud_")
-        val wasInCloud = current.location == "drive" || current.location == "mega" || current.location == "dropbox" || current.location.startsWith("drive_id:") || current.location.startsWith("mega_id:") || current.location.startsWith("dropbox_id:") || current.location.startsWith("smb_") || current.location.startsWith("ftp_") || current.location.startsWith("sftp_") || current.location.startsWith("webdav_") || current.location.startsWith("nextcloud_")
+        val isSafLoc = com.filo.filemanager.data.SafStorageHelper.isSafLocation(effectiveLocation)
+        val isSafRoot = isSafLoc && com.filo.filemanager.data.SafStorageHelper.isSafRootLocation(effectiveLocation)
+        val enteringCloudOrSafSubfolder = effectiveLocation.startsWith("drive_id:") ||
+            effectiveLocation.startsWith("mega_id:") ||
+            effectiveLocation.startsWith("dropbox_id:") ||
+            effectiveLocation.startsWith("smb_") ||
+            effectiveLocation.startsWith("ftp_") ||
+            effectiveLocation.startsWith("sftp_") ||
+            effectiveLocation.startsWith("webdav_") ||
+            effectiveLocation.startsWith("nextcloud_") ||
+            (isSafLoc && !isSafRoot)
+        val wasInCloudOrSaf = current.location == "drive" ||
+            current.location == "mega" ||
+            current.location == "dropbox" ||
+            current.location.startsWith("drive_id:") ||
+            current.location.startsWith("mega_id:") ||
+            current.location.startsWith("dropbox_id:") ||
+            current.location.startsWith("smb_") ||
+            current.location.startsWith("ftp_") ||
+            current.location.startsWith("sftp_") ||
+            current.location.startsWith("webdav_") ||
+            current.location.startsWith("nextcloud_") ||
+            com.filo.filemanager.data.SafStorageHelper.isSafLocation(current.location)
 
         val newStack = when {
-            enteringCloudSubfolder && wasInCloud ->
-                current.driveFolderStack + (current.location to (current.currentFolderName ?: "Cloud"))
-            effectiveLocation == "drive" || effectiveLocation == "mega" || effectiveLocation == "dropbox" || (effectiveLocation.startsWith("smb_") && effectiveLocation.endsWith(":/")) || (effectiveLocation.startsWith("ftp_") && effectiveLocation.endsWith(":/")) || (effectiveLocation.startsWith("sftp_") && effectiveLocation.endsWith(":/")) || (effectiveLocation.startsWith("webdav_") && effectiveLocation.endsWith(":/")) || (effectiveLocation.startsWith("nextcloud_") && effectiveLocation.endsWith(":/")) -> emptyList()
+            isSafRoot || effectiveLocation == "drive" || effectiveLocation == "mega" || effectiveLocation == "dropbox" ||
+                (effectiveLocation.startsWith("smb_") && effectiveLocation.endsWith(":/")) ||
+                (effectiveLocation.startsWith("ftp_") && effectiveLocation.endsWith(":/")) ||
+                (effectiveLocation.startsWith("sftp_") && effectiveLocation.endsWith(":/")) ||
+                (effectiveLocation.startsWith("webdav_") && effectiveLocation.endsWith(":/")) ||
+                (effectiveLocation.startsWith("nextcloud_") && effectiveLocation.endsWith(":/")) -> emptyList()
+            enteringCloudOrSafSubfolder && wasInCloudOrSaf ->
+                current.driveFolderStack + (current.location to (current.currentFolderName ?: if (isSafLoc) "External Storage" else "Cloud"))
             else -> current.driveFolderStack
         }
 
         val cachedFiles = current.folderCache[effectiveLocation] ?: kotlinx.collections.immutable.persistentListOf()
-        val resetFilter = if (effectiveLocation.startsWith("/") || effectiveLocation == "home") "all" else current.filter
-        val newBrowseLoc = if (effectiveLocation.startsWith("/") && effectiveLocation != "home") effectiveLocation else current.lastBrowseLocation
+        val resetFilter = if (effectiveLocation.startsWith("/") || effectiveLocation == "home" || isSafLoc) "all" else current.filter
+        val newBrowseLoc = if ((effectiveLocation.startsWith("/") || isSafLoc) && effectiveLocation != "home") effectiveLocation else current.lastBrowseLocation
 
-        val stId = getStorageIdForLocation(effectiveLocation, current.sdCardPath ?: realSd)
-        val isNavigableStorage = effectiveLocation.startsWith("/") || effectiveLocation.startsWith("drive") || effectiveLocation.startsWith("mega") || effectiveLocation.startsWith("dropbox") || effectiveLocation.startsWith("smb_") || effectiveLocation.startsWith("ftp_") || effectiveLocation.startsWith("sftp_") || effectiveLocation.startsWith("webdav_") || effectiveLocation.startsWith("nextcloud_") || effectiveLocation == "sd"
+        val stId = getStorageIdForLocation(effectiveLocation, current.sdCardPath ?: realSd, current.externalVolumes)
+        val isNavigableStorage = effectiveLocation.startsWith("/") || isSafLoc || effectiveLocation.startsWith("drive") || effectiveLocation.startsWith("mega") || effectiveLocation.startsWith("dropbox") || effectiveLocation.startsWith("smb_") || effectiveLocation.startsWith("ftp_") || effectiveLocation.startsWith("sftp_") || effectiveLocation.startsWith("webdav_") || effectiveLocation.startsWith("nextcloud_") || effectiveLocation == "sd"
         val updatedStorageStates = if (isNavigableStorage) {
             val existing = current.storageStates[stId] ?: StorageNavState(lastLocation = effectiveLocation, sortMode = current.sortMode, filter = current.filter)
             current.storageStates.put(stId, existing.copy(lastLocation = effectiveLocation))
@@ -1588,6 +1742,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchToStorage(storageId: String, defaultLocation: String) {
+        val pendingVol = _state.value.externalVolumes.firstOrNull { it.id == storageId && it.needsSafPermission }
+        if (pendingVol != null) {
+            requestExternalVolumeSafAccess(pendingVol)
+            return
+        }
         val navState = _state.value.storageStates[storageId]
         var targetLocation = navState?.lastLocation ?: defaultLocation
         if (storageId == "sd") {
@@ -1602,7 +1761,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setFilter(filter: String) {
-        val stId = getStorageIdForLocation(_state.value.location, _state.value.sdCardPath)
+        val stId = getStorageIdForLocation(_state.value.location, _state.value.sdCardPath, _state.value.externalVolumes)
         val existing = _state.value.storageStates[stId] ?: StorageNavState(lastLocation = _state.value.location, sortMode = _state.value.sortMode, filter = filter)
         val updatedStates = _state.value.storageStates.put(stId, existing.copy(filter = filter))
         _state.update { it.copy(filter = filter, selectedFiles = persistentSetOf(), storageStates = updatedStates) }
@@ -1658,7 +1817,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSortPreference(field: SortField, direction: SortDirection, scope: SortScope) {
         val pref = SortPreference(field, direction)
         val currentLoc = _state.value.location
-        val stId = getStorageIdForLocation(currentLoc, _state.value.sdCardPath)
+        val stId = getStorageIdForLocation(currentLoc, _state.value.sdCardPath, _state.value.externalVolumes)
         val existing = _state.value.storageStates[stId] ?: StorageNavState(
             lastLocation = currentLoc,
             sortMode = pref.toLegacySortMode(),
@@ -1702,7 +1861,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val currentLoc = _state.value.location
         sortPrefsStore.clearFolderOverride(currentLoc)
         val globalPref = sortPrefsStore.getGlobalSort()
-        val stId = getStorageIdForLocation(currentLoc, _state.value.sdCardPath)
+        val stId = getStorageIdForLocation(currentLoc, _state.value.sdCardPath, _state.value.externalVolumes)
         val existing = _state.value.storageStates[stId] ?: StorageNavState(
             lastLocation = currentLoc,
             sortMode = globalPref.toLegacySortMode(),
@@ -1720,6 +1879,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         updateFilteredFiles()
+    }
+
+    private fun loadCategorySortMap(): ImmutableMap<String, DocsSortBy> {
+        val raw = prefs.getString("category_sort_by_map", null) ?: return persistentMapOf()
+        val map = mutableMapOf<String, DocsSortBy>()
+        runCatching {
+            val json = org.json.JSONObject(raw)
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = runCatching { DocsSortBy.valueOf(json.optString(k)) }.getOrNull()
+                if (v != null) map[k] = v
+            }
+        }
+        return map.toPersistentMap()
+    }
+
+    private fun loadCategoryGroupMap(): ImmutableMap<String, DocsGroupBy> {
+        val raw = prefs.getString("category_group_by_map", null) ?: return persistentMapOf()
+        val map = mutableMapOf<String, DocsGroupBy>()
+        runCatching {
+            val json = org.json.JSONObject(raw)
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = runCatching { DocsGroupBy.valueOf(json.optString(k)) }.getOrNull()
+                if (v != null) map[k] = v
+            }
+        }
+        return map.toPersistentMap()
+    }
+
+    private fun saveCategorySortMap(map: Map<String, DocsSortBy>) {
+        val json = org.json.JSONObject()
+        map.forEach { (k, v) -> json.put(k, v.name) }
+        prefs.edit().putString("category_sort_by_map", json.toString()).apply()
+    }
+
+    private fun saveCategoryGroupMap(map: Map<String, DocsGroupBy>) {
+        val json = org.json.JSONObject()
+        map.forEach { (k, v) -> json.put(k, v.name) }
+        prefs.edit().putString("category_group_by_map", json.toString()).apply()
+    }
+
+    fun setDocsSortBy(sortBy: DocsSortBy) {
+        setCategorySortBy("docs", sortBy)
+    }
+
+    fun setDocsGroupBy(groupBy: DocsGroupBy) {
+        setCategoryGroupBy("docs", groupBy)
+    }
+
+    fun setCategorySortBy(categoryKey: String, sortBy: DocsSortBy) {
+        val key = canonicalCategoryKey(categoryKey)
+        if (key == "docs") {
+            prefs.edit().putString("docs_sort_by", sortBy.name).apply()
+        }
+        val updated = _state.value.categorySortBy.toMutableMap()
+        updated[key] = sortBy
+        saveCategorySortMap(updated)
+        _state.update {
+            it.copy(
+                docsSortBy = if (key == "docs") sortBy else it.docsSortBy,
+                categorySortBy = updated.toPersistentMap()
+            )
+        }
+    }
+
+    fun setCategoryGroupBy(categoryKey: String, groupBy: DocsGroupBy) {
+        val key = canonicalCategoryKey(categoryKey)
+        if (key == "docs") {
+            prefs.edit().putString("docs_group_by", groupBy.name).apply()
+        }
+        val updated = _state.value.categoryGroupBy.toMutableMap()
+        updated[key] = groupBy
+        saveCategoryGroupMap(updated)
+        _state.update {
+            it.copy(
+                docsGroupBy = if (key == "docs") groupBy else it.docsGroupBy,
+                categoryGroupBy = updated.toPersistentMap()
+            )
+        }
     }
 
     fun setQuery(query: String) {
@@ -2009,6 +2250,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectFiles(ids: Collection<Int>) {
+        if (ids.isEmpty()) return
+        val newSelection = (_state.value.selectedFiles + ids).toImmutableSet()
+        _state.update {
+            it.copy(
+                selectedFiles = newSelection,
+                isSelectionMode = newSelection.isNotEmpty()
+            )
+        }
+    }
+
+    fun deselectFiles(ids: Collection<Int>) {
+        if (ids.isEmpty()) return
+        val idSet = ids.toSet()
+        val newSelection = _state.value.selectedFiles.filterNot { it in idSet }.toImmutableSet()
+        _state.update {
+            it.copy(
+                selectedFiles = newSelection,
+                isSelectionMode = newSelection.isNotEmpty()
+            )
+        }
+    }
+
     fun selectNone() {
         _state.update { 
             it.copy(
@@ -2046,6 +2310,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (err != null) {
                             driveError = err
                         }
+                    } else if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(fileItem.path)) {
+                        pathsToDeletePermanently.add(fileItem.path)
                     } else {
                         val isDir = fileItem.type == "folder" || fileItem.kind == "folder" || java.io.File(fileItem.path).isDirectory
                         if (isDir || !isTrashEnabled) {
@@ -2148,6 +2414,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setViewerThemeMode(mode: ViewerThemeMode) {
+        prefs.edit().putString("viewer_theme_mode", mode.name).apply()
+        _state.update { it.copy(viewerThemeMode = mode) }
+    }
+
+    fun toggleViewerTheme(currentlyDark: Boolean) {
+        val next = if (currentlyDark) ViewerThemeMode.LIGHT else ViewerThemeMode.DARK
+        setViewerThemeMode(next)
+    }
+
     fun organiseDownloads() {
         val currentPath = _state.value.location
         if (!currentPath.lowercase(java.util.Locale.getDefault()).endsWith("download")) return
@@ -2190,7 +2466,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             for (file in filesToOrganise) {
                 val ext = file.name.substringAfterLast('.', "").lowercase(java.util.Locale.getDefault())
                 when (ext) {
-                    "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "html", "htm" -> docsFiles.add(file.path)
+                    "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "csv", "tsv", "rtf", "odt", "md", "xml", "html", "htm" -> docsFiles.add(file.path)
                     "jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "svg" -> imagesFiles.add(file.path)
                     "apk", "apks", "apkm", "xapk" -> apksFiles.add(file.path)
                     "mp3", "wav", "ogg", "flac", "m4a", "opus", "aac" -> musicFiles.add(file.path)
@@ -2286,10 +2562,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val success = repository.renameFile(path, newName)
             if (success) {
-                val oldName = java.io.File(path).name
-                val parentPath = java.io.File(path).parentFile?.absolutePath
-                val newPath = if (parentPath != null) "$parentPath/$newName" else newName
-                repository.logRecentAction(newPath, "Renamed from $oldName")
+                if (!com.filo.filemanager.data.SafStorageHelper.isSafLocation(path)) {
+                    val oldName = java.io.File(path).name
+                    val parentPath = java.io.File(path).parentFile?.absolutePath
+                    val newPath = if (parentPath != null) "$parentPath/$newName" else newName
+                    repository.logRecentAction(newPath, "Renamed from $oldName")
+                }
                 clearSelection()
                 _state.update { it.copy(folderCache = persistentMapOf()) }
                 loadFiles(_state.value.location)
@@ -2618,6 +2896,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(darkSurfaceStyle = style) }
     }
 
+    fun setLightSurfaceStyle(style: LightSurfaceStyle) {
+        prefs.edit().putString("light_surface_style", style.name).apply()
+        _state.update { it.copy(lightSurfaceStyle = style) }
+    }
+
     fun setMonochrome(enabled: Boolean) {
         prefs.edit().putBoolean("is_monochrome", enabled).apply()
         _state.update { it.copy(isMonochrome = enabled) }
@@ -2688,6 +2971,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .putString("theme_mode", ThemeMode.SYSTEM.name)
             .putString("themeMode", ThemeMode.SYSTEM.name)
             .putString("dark_surface_style", DarkSurfaceStyle.STANDARD.name)
+            .putString("light_surface_style", LightSurfaceStyle.WARM.name)
             .putBoolean("is_monochrome", false)
             .putFloat("theme_hue", 14f)
             .putFloat("themeHue", 14f)
@@ -2715,6 +2999,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 themeMode = ThemeMode.SYSTEM,
                 darkSurfaceStyle = DarkSurfaceStyle.STANDARD,
+                lightSurfaceStyle = LightSurfaceStyle.WARM,
                 isMonochrome = false,
                 themeHue = 14f,
                 themeLightnessOffset = 0f,
@@ -2852,9 +3137,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun viewFile(file: FileItem) {
-        _state.update { it.copy(viewingFile = file) }
-        logRecentAction(file.path, "Opened")
-        loadRecentFiles()
+        if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(file.path)) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val staged = com.filo.filemanager.data.SafStorageHelper.stageSafFileToCache(
+                    getApplication(),
+                    file.path,
+                    file.name
+                )
+                withContext(Dispatchers.Main) {
+                    if (staged != null) {
+                        _state.update { it.copy(viewingFile = file.copy(path = staged.absolutePath)) }
+                    } else {
+                        showToast("Unable to open external file")
+                    }
+                }
+            }
+        } else if (file.path.startsWith("content://")) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val context = getApplication<Application>()
+                val stagedFile = runCatching {
+                    val cacheDir = java.io.File(context.cacheDir, "external_view").apply { mkdirs() }
+                    val safeName = file.name.ifBlank { "shared_document" }.replace('/', '_')
+                    val dest = java.io.File(cacheDir, safeName)
+                    context.contentResolver.openInputStream(android.net.Uri.parse(file.path))?.use { input ->
+                        dest.outputStream().use { output -> input.copyTo(output) }
+                    } ?: return@runCatching null
+                    dest
+                }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (stagedFile != null && stagedFile.exists()) {
+                        _state.update { it.copy(viewingFile = file.copy(path = stagedFile.absolutePath)) }
+                    } else {
+                        showToast("Unable to open file")
+                    }
+                }
+            }
+        } else {
+            _state.update { it.copy(viewingFile = file) }
+            logRecentAction(file.path, "Opened")
+            loadRecentFiles()
+        }
     }
 
     fun dismissReceivedFilesPrompt() {
@@ -3103,7 +3425,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ext in setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm") -> "video"
             ext in setOf("mp3", "wav", "flac", "ogg", "m4a", "aac") -> "audio"
             ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz") -> "archive"
-            ext in setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv") -> "doc"
+            ext in setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "csv", "tsv", "rtf", "odt", "md", "xml", "html", "htm") -> "doc"
             ext in setOf("apk", "xapk", "aab") -> "apk"
             else -> "file"
         }
@@ -3450,18 +3772,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 var metaArtist: String? = null
                 var metaArt: ByteArray? = null
 
-                val localUri = if (file.path.startsWith("drive_id:") || file.path.startsWith("content://")) {
-                    android.net.Uri.parse(file.path)
+                val effectiveAudioPath = if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(file.path)) {
+                    com.filo.filemanager.data.SafStorageHelper.stageSafFileToCache(
+                        getApplication(),
+                        file.path,
+                        file.name
+                    )?.absolutePath ?: file.path
                 } else {
-                    android.net.Uri.fromFile(java.io.File(file.path))
+                    file.path
+                }
+
+                val localUri = if (effectiveAudioPath.startsWith("drive_id:") || effectiveAudioPath.startsWith("content://")) {
+                    android.net.Uri.parse(effectiveAudioPath)
+                } else {
+                    android.net.Uri.fromFile(java.io.File(effectiveAudioPath))
                 }
 
                 val retriever = android.media.MediaMetadataRetriever()
                 try {
-                    if (file.path.startsWith("content://")) {
+                    if (effectiveAudioPath.startsWith("content://")) {
                         retriever.setDataSource(getApplication(), localUri)
-                    } else if (!file.path.startsWith("drive_id:") && file.path.startsWith("/")) {
-                        retriever.setDataSource(file.path)
+                    } else if (!effectiveAudioPath.startsWith("drive_id:") && effectiveAudioPath.startsWith("/")) {
+                        retriever.setDataSource(effectiveAudioPath)
                     }
                     metaTitle = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
                     metaArtist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)
@@ -3479,7 +3811,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 com.filo.filemanager.cast.CastMediaHttpServer.ensureStarted(getApplication())
                 val mediaItem = com.filo.filemanager.cast.FiloCastManager.buildCastAwareMediaItem(
                     context = getApplication(),
-                    path = file.path,
+                    path = effectiveAudioPath,
                     title = resolvedTitle,
                     artist = resolvedArtist,
                     artworkBytes = metaArt,

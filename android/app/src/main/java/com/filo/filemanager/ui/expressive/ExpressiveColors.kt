@@ -210,6 +210,28 @@ val LightExpressiveColorScheme = ExpressiveColorScheme(
     surfaceHighest = ExpressiveTokens.LightInsetCard
 )
 
+val CrispLightExpressiveColorScheme = ExpressiveColorScheme(
+    bg = Color(0xFFFFFFFF),
+    container = Color(0xFFF4F5F8),
+    card = Color(0xFFEAECEF),
+    insetCard = Color(0xFFDFE2E7),
+    accent = ExpressiveTokens.LightAccent,
+    ink = Color(0xFFFFFFFF),
+    sand = ExpressiveTokens.LightSand,
+    text = Color(0xFF1A1B1E),
+    muted = Color(0xFF5C616B),
+    line = Color(0xFF1A1B1E),
+    lineAlpha = 0.08f,
+    shadow = Color(0x1E000000),
+    glow = Color(0xFFE7ECF6),
+    isAmoled = false,
+    isDark = false,
+    surfaceLowest = Color(0xFFFFFFFF),
+    surfaceLow = Color(0xFFF7F8FA),
+    surfaceHigh = Color(0xFFEAECEF),
+    surfaceHighest = Color(0xFFDFE2E7)
+)
+
 val MonochromeAmoledExpressiveColorScheme = ExpressiveColorScheme(
     bg = Color(0xFF000000),
     container = Color(0xFF0A0A0A),

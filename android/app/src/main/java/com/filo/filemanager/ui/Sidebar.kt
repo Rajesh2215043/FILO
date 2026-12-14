@@ -99,13 +99,6 @@ fun Sidebar(
                         fontWeight = FontWeight.Bold,
                         color = colors.text
                     )
-                    Text(
-                        "v${com.filo.filemanager.BuildConfig.VERSION_NAME}",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.accent
-                    )
                 }
                 Text(
                     stringResource(R.string.app_subtitle),

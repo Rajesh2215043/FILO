@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.filo.filemanager.AppAction
 import com.filo.filemanager.AppState
-import com.filo.filemanager.BuildConfig
 import com.filo.filemanager.R
 import com.filo.filemanager.ui.theme.LocalAppFont
 import java.util.Locale
@@ -102,7 +101,7 @@ fun ExpressiveDrawerContent(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top bar: version pill + circular close button
+            // Top bar: brand pill + circular close button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -116,10 +115,10 @@ fun ExpressiveDrawerContent(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "v${BuildConfig.VERSION_NAME}",
+                        text = "FILO",
                         fontFamily = LocalAppFont.current,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         color = colors.muted
                     )
                 }

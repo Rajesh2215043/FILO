@@ -42,6 +42,44 @@ class MainActivity : FragmentActivity() {
         viewModel.reload()
     }
 
+    private var pendingSafVolume: com.filo.filemanager.data.StorageVolumeInfo? = null
+
+    private val openDocumentTreeLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val vol = pendingSafVolume
+        pendingSafVolume = null
+        val treeUri = result.data?.data
+        if (result.resultCode == RESULT_OK && treeUri != null && vol != null) {
+            viewModel.onExternalSafGranted(vol, treeUri)
+        }
+    }
+
+    private val usbStorageReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED,
+                Intent.ACTION_MEDIA_MOUNTED -> {
+                    viewModel.onStorageVolumesChanged()
+                    lifecycleScope.launch {
+                        kotlinx.coroutines.delay(700L)
+                        viewModel.onStorageVolumesChanged()
+                    }
+                }
+                android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED,
+                "android.os.storage.action.VOLUME_STATE_CHANGED",
+                Intent.ACTION_MEDIA_UNMOUNTED,
+                Intent.ACTION_MEDIA_EJECT,
+                Intent.ACTION_MEDIA_REMOVED,
+                Intent.ACTION_MEDIA_BAD_REMOVAL -> {
+                    viewModel.onStorageVolumesChanged()
+                }
+            }
+        }
+    }
+    private var usbReceiverRegistered = false
+
     private var isFirstResume = true
     private var wentToBackgroundAt = 0L
     private var hasPromptedAllFilesAccess = false
@@ -214,11 +252,27 @@ class MainActivity : FragmentActivity() {
                     snackbarHostState.showSnackbar(message = message, withDismissAction = true)
                 }
             }
+
+            LaunchedEffect(viewModel) {
+                viewModel.safVolumeRequest.collect { volume ->
+                    pendingSafVolume = volume
+                    val treeIntent = com.filo.filemanager.data.StorageUtils.createOpenDocumentTreeIntentForVolume(
+                        this@MainActivity,
+                        volume.uuid
+                    )
+                    try {
+                        openDocumentTreeLauncher.launch(treeIntent)
+                    } catch (e: Exception) {
+                        pendingSafVolume = null
+                        viewModel.showToast("Unable to open folder access picker for ${volume.label}")
+                    }
+                }
+            }
             
             val onAction: (AppAction) -> Unit = remember {
                 { action ->
                     when (action) {
-                        is AppAction.SetLocation -> viewModel.setLocation(action.path)
+                        is AppAction.SetLocation -> viewModel.setLocation(action.path, action.folderName)
                         is AppAction.SwitchToStorage -> viewModel.switchToStorage(action.storageId, action.defaultLocation)
                         is AppAction.NavTabTapped -> viewModel.navTabTapped(action.id)
                         is AppAction.NavigateBackInDrive -> viewModel.navigateBackInDrive()
@@ -227,6 +281,10 @@ class MainActivity : FragmentActivity() {
                         is AppAction.ToggleViewMode -> viewModel.toggleViewMode()
                         is AppAction.SetSortMode -> viewModel.setSortMode(action.mode)
                         is AppAction.SetSortPreference -> viewModel.setSortPreference(action.field, action.direction, action.scope)
+                        is AppAction.SetDocsSortBy -> viewModel.setDocsSortBy(action.sortBy)
+                        is AppAction.SetDocsGroupBy -> viewModel.setDocsGroupBy(action.groupBy)
+                        is AppAction.SetCategorySortBy -> viewModel.setCategorySortBy(action.categoryKey, action.sortBy)
+                        is AppAction.SetCategoryGroupBy -> viewModel.setCategoryGroupBy(action.categoryKey, action.groupBy)
                         is AppAction.ClearFolderSortOverride -> viewModel.clearFolderSortOverride()
                         is AppAction.SetTrashScreenVisible -> viewModel.setTrashScreenVisible(action.visible)
                         is AppAction.SetCleanerScreenVisible -> viewModel.setCleanerScreenVisible(action.visible)
@@ -237,6 +295,8 @@ class MainActivity : FragmentActivity() {
                         is AppAction.ClearSelection -> viewModel.clearSelection()
                         is AppAction.ToggleSelection -> viewModel.toggleSelection(action.id)
                         is AppAction.SelectAll -> viewModel.selectAll(action.ids)
+                        is AppAction.SelectFiles -> viewModel.selectFiles(action.ids)
+                        is AppAction.DeselectFiles -> viewModel.deselectFiles(action.ids)
                         is AppAction.SelectNone -> viewModel.selectNone()
                         is AppAction.OpenFileViewer -> viewModel.openFileViewer(action.id)
                         is AppAction.ViewFile -> viewModel.viewFile(action.file)
@@ -273,6 +333,7 @@ class MainActivity : FragmentActivity() {
                         is AppAction.SetShowMegaPopup -> viewModel.setShowMegaPopup(action.show)
                         is AppAction.SetDropboxAuthStatus -> viewModel.setDropboxAuthStatus(action.isAuthenticated, action.email)
                         is AppAction.AutoRequestAccess -> viewModel.autoRequestAccess(action.path)
+                        is AppAction.RequestExternalVolumeSafAccess -> viewModel.requestExternalVolumeSafAccess(action.volume)
                         is AppAction.RequestShizukuAccess -> {
                             try {
                                 if (rikka.shizuku.Shizuku.pingBinder()) {
@@ -329,6 +390,7 @@ class MainActivity : FragmentActivity() {
                         is AppAction.SetRecycleBinSettings -> viewModel.setRecycleBinSettings(action.enabled, action.retentionValue, action.retentionUnit)
                         is AppAction.SetThemeMode -> viewModel.setThemeMode(action.mode)
                         is AppAction.SetDarkSurfaceStyle -> viewModel.setDarkSurfaceStyle(action.style)
+                        is AppAction.SetLightSurfaceStyle -> viewModel.setLightSurfaceStyle(action.style)
                         is AppAction.SetMonochromeTheme -> viewModel.setMonochrome(action.enabled)
                         is AppAction.SetLanguage -> {
                             viewModel.setLanguage(action.tag)
@@ -372,6 +434,8 @@ class MainActivity : FragmentActivity() {
                         is AppAction.ConfirmOrganiseDownloads -> viewModel.confirmOrganiseDownloads()
                         is AppAction.CancelOrganiseDownloads -> viewModel.cancelOrganiseDownloads()
                         is AppAction.SetViewerPreference -> viewModel.setViewerPreference(action.category, action.preference)
+                        is AppAction.SetViewerThemeMode -> viewModel.setViewerThemeMode(action.mode)
+                        is AppAction.ToggleViewerTheme -> viewModel.toggleViewerTheme(action.currentlyDark)
                         is AppAction.RefreshInstalledApps -> viewModel.loadInstalledApps(forceRefresh = true)
                         is AppAction.BackupInstalledApp -> viewModel.backupInstalledApp(action.app, action.destDirPath)
                         is AppAction.BackupInstalledAppToSaf -> viewModel.backupInstalledAppToSaf(action.app, action.treeUri)
@@ -432,6 +496,52 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
         }
+        registerUsbAndVolumeReceivers()
+    }
+
+    private fun registerUsbAndVolumeReceivers() {
+        if (usbReceiverRegistered) return
+        try {
+            val usbFilter = android.content.IntentFilter().apply {
+                addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED)
+                addAction("android.os.storage.action.VOLUME_STATE_CHANGED")
+            }
+            ContextCompat.registerReceiver(
+                this,
+                usbStorageReceiver,
+                usbFilter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+
+            val mediaFilter = android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_MEDIA_MOUNTED)
+                addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+                addAction(Intent.ACTION_MEDIA_EJECT)
+                addAction(Intent.ACTION_MEDIA_REMOVED)
+                addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
+                addDataScheme("file")
+            }
+            ContextCompat.registerReceiver(
+                this,
+                usbStorageReceiver,
+                mediaFilter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            usbReceiverRegistered = true
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Failed to register USB/volume receivers", e)
+        }
+    }
+
+    override fun onDestroy() {
+        if (usbReceiverRegistered) {
+            try {
+                unregisterReceiver(usbStorageReceiver)
+            } catch (_: Exception) {}
+            usbReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

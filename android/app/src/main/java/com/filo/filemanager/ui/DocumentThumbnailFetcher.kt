@@ -26,7 +26,8 @@ class DocumentThumbnailFetcher(
         val ext = file.extension.lowercase()
         val bitmap = when (ext) {
             "pdf" -> generatePdfThumbnail()
-            "docx", "pptx", "xlsx" -> generateDocxThumbnail()
+            "pptx", "pptm", "ppt", "ppsx", "pps", "odp" -> generatePptThumbnail(ext)
+            "docx", "xlsx", "xlsm" -> generateDocxThumbnail()
             "apk" -> generateApkThumbnail()
             "txt", "log", "md", "json", "xml", "kt", "java", "py", "html", "css", "js" -> generateTextThumbnail()
             else -> null
@@ -101,6 +102,25 @@ class DocumentThumbnailFetcher(
         }
     }
 
+    private suspend fun generatePptThumbnail(ext: String): Bitmap? {
+        if (ext == "pptx" || ext == "pptm") {
+            generateDocxThumbnail()?.let { return it }
+        }
+        var renderer: com.filo.filemanager.ui.office.PptDocumentRenderer? = null
+        return try {
+            renderer = com.filo.filemanager.ui.office.PptDocumentRenderer(options.context, file, deferInit = true)
+            renderer.initialize()
+            if (renderer.pageCount > 0) {
+                val reqWidth = (options.size.width as? coil.size.Dimension.Pixels)?.px?.coerceIn(120, 280) ?: 220
+                renderer.renderPage(0, reqWidth)
+            } else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { renderer?.close() } catch (_: Exception) {}
+        }
+    }
+
     private fun generateDocxThumbnail(): Bitmap? {
         return try {
             var bitmap: Bitmap? = null
@@ -146,7 +166,7 @@ class DocumentThumbnailFetcher(
 
     companion object {
         val SUPPORTED_EXTENSIONS = setOf(
-            "pdf", "docx", "pptx", "xlsx", "apk",
+            "pdf", "docx", "pptx", "pptm", "ppt", "ppsx", "pps", "odp", "xlsx", "xlsm", "apk",
             "txt", "log", "md", "json", "xml", "kt", "java", "py", "html", "css", "js"
         )
     }

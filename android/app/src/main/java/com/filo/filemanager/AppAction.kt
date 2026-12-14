@@ -29,6 +29,10 @@ sealed class AppAction {
         val direction: SortDirection,
         val scope: SortScope
     ) : AppAction()
+    data class SetDocsSortBy(val sortBy: DocsSortBy) : AppAction()
+    data class SetDocsGroupBy(val groupBy: DocsGroupBy) : AppAction()
+    data class SetCategorySortBy(val categoryKey: String, val sortBy: DocsSortBy) : AppAction()
+    data class SetCategoryGroupBy(val categoryKey: String, val groupBy: DocsGroupBy) : AppAction()
     object ClearFolderSortOverride : AppAction()
     data class ShowToast(val message: String) : AppAction()
     data class SetShowHiddenFiles(val show: Boolean) : AppAction()
@@ -52,6 +56,8 @@ sealed class AppAction {
     object ClearSelection : AppAction()
     data class ToggleSelection(val id: Int) : AppAction()
     data class SelectAll(val ids: Collection<Int>? = null) : AppAction()
+    data class SelectFiles(val ids: Collection<Int>) : AppAction()
+    data class DeselectFiles(val ids: Collection<Int>) : AppAction()
     object SelectNone : AppAction()
     
     // File Operations
@@ -112,6 +118,7 @@ sealed class AppAction {
     data class SetShowMegaPopup(val show: Boolean) : AppAction()
     data class SetDropboxAuthStatus(val isAuthenticated: Boolean, val email: String?) : AppAction()
     data class AutoRequestAccess(val path: String) : AppAction()
+    data class RequestExternalVolumeSafAccess(val volume: com.filo.filemanager.data.StorageVolumeInfo) : AppAction()
     object RequestShizukuAccess : AppAction()
     
     // SMB
@@ -165,6 +172,7 @@ sealed class AppAction {
     // Theme & Customization
     data class SetThemeMode(val mode: ThemeMode) : AppAction()
     data class SetDarkSurfaceStyle(val style: DarkSurfaceStyle) : AppAction()
+    data class SetLightSurfaceStyle(val style: LightSurfaceStyle) : AppAction()
     data class SetMonochromeTheme(val enabled: Boolean) : AppAction()
     data class SetLanguage(val tag: String) : AppAction()
     data class SetThemeHue(val hue: Float) : AppAction()
@@ -218,6 +226,8 @@ sealed class AppAction {
     
     // Viewers
     data class SetViewerPreference(val category: String, val preference: String) : AppAction()
+    data class SetViewerThemeMode(val mode: ViewerThemeMode) : AppAction()
+    data class ToggleViewerTheme(val currentlyDark: Boolean) : AppAction()
 
     // Installed Apps
     object RefreshInstalledApps : AppAction()

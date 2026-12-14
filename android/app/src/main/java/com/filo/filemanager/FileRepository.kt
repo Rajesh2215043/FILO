@@ -202,7 +202,7 @@ class FileRepository(private val context: Context) {
                                 "mp4", "mkv", "avi", "mov", "webm" -> "video"
                                 "mp3", "wav", "ogg", "flac", "m4a" -> "audio"
                                 "zip", "rar", "7z", "tar", "gz" -> "archive"
-                                "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml" -> "doc"
+                                "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "pps", "ppsx", "xml", "html", "htm", "md", "csv", "tsv", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml" -> "doc"
                                 "apk" -> "apk"
                                 else -> "file"
                             }
@@ -296,7 +296,7 @@ class FileRepository(private val context: Context) {
                                 "mp4", "mkv", "avi", "mov", "webm" -> "video"
                                 "mp3", "wav", "ogg", "flac", "m4a" -> "audio"
                                 "zip", "rar", "7z", "tar", "gz" -> "archive"
-                                "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml" -> "doc"
+                                "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "pps", "ppsx", "xml", "html", "htm", "md", "csv", "tsv", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml" -> "doc"
                                 "apk" -> "apk"
                                 else -> "file"
                             }
@@ -353,6 +353,9 @@ class FileRepository(private val context: Context) {
     }
     
     suspend fun deleteRestrictedPath(path: String): Boolean {
+        if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(path)) {
+            return com.filo.filemanager.data.SafStorageHelper.delete(context, path)
+        }
         if (path.contains("Android/data") || path.contains("Android/obb")) {
             if (hasShizuku()) {
                 return runShizukuCommand("rm -rf \"$path\"")
@@ -558,7 +561,7 @@ class FileRepository(private val context: Context) {
             ext in setOf("mp3", "wav", "ogg", "flac", "m4a", "aac", "opus") -> "audio"
             ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz") -> "archive"
             ext in setOf("apk", "apks", "xapk") -> "apk"
-            ext in setOf("pdf", "doc", "docx", "txt", "json", "md", "csv", "xls", "xlsx", "ppt", "pptx") -> "doc"
+            ext in setOf("pdf", "doc", "docx", "txt", "json", "md", "csv", "tsv", "rtf", "odt", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp") -> "doc"
             else -> "file"
         }
     }
@@ -712,6 +715,9 @@ class FileRepository(private val context: Context) {
                 false
             }
         }
+        if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(parentPath)) {
+            return@withContext com.filo.filemanager.data.SafStorageHelper.createFolder(context, parentPath, name)
+        }
         val actualPath = when {
             parentPath == "home" -> Environment.getExternalStorageDirectory().absolutePath
             parentPath == "sd" || parentPath == "sd/" -> com.filo.filemanager.data.StorageUtils.getSdCardPath(context) ?: parentPath
@@ -748,6 +754,9 @@ class FileRepository(private val context: Context) {
                 e.printStackTrace()
                 false
             }
+        }
+        if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(parentPath)) {
+            return@withContext com.filo.filemanager.data.SafStorageHelper.createFile(context, parentPath, name)
         }
         val actualPath = when {
             parentPath == "home" -> Environment.getExternalStorageDirectory().absolutePath
@@ -813,7 +822,7 @@ class FileRepository(private val context: Context) {
                         ext in listOf("mp4", "mkv", "avi", "mov", "webm") -> "video"
                         ext in listOf("mp3", "wav", "ogg", "flac", "m4a") -> "audio"
                         ext in listOf("zip", "rar", "7z", "tar", "gz") -> "archive"
-                        ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx") -> "doc"
+                        ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "csv", "tsv", "rtf", "odt") -> "doc"
                         ext == "apk" -> "apk"
                         else -> "file"
                     }
@@ -889,6 +898,17 @@ class FileRepository(private val context: Context) {
             com.filo.filemanager.data.StorageUtils.getSdCardPath(context) ?: location
         } else {
             location
+        }
+        if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(resolvedLocation)) {
+            val safItems = com.filo.filemanager.data.SafStorageHelper.listSafFiles(
+                context = context,
+                location = resolvedLocation,
+                showHidden = showHidden,
+                pinned = pinned,
+                locked = locked,
+                dateFormat = dateFormat
+            )
+            return@withContext if (skipSort) safItems else safItems.sortedWith(compareBy({ !it.isPinned }, { !it.type.equals("folder") }, { it.name.lowercase() }))
         }
         if (resolvedLocation.contains("Android/data") || resolvedLocation.contains("Android/obb")) {
             val restrictedItems = listRestrictedFiles(resolvedLocation, dateFormat)
@@ -1072,7 +1092,7 @@ class FileRepository(private val context: Context) {
             ext == "mp4" || ext == "mkv" || ext == "avi" || ext == "mov" || ext == "webm" || ext == "wmv" || ext == "flv" || ext == "3gp" || ext == "ts" || ext == "m4v" -> "video"
             ext == "mp3" || ext == "wav" || ext == "ogg" || ext == "flac" || ext == "m4a" || ext == "aac" || ext == "opus" || ext == "wma" || ext == "amr" -> "audio"
             ext == "zip" || ext == "rar" || ext == "7z" || ext == "tar" || ext == "gz" || ext == "bz2" || ext == "xz" -> "archive"
-            ext == "pdf" || ext == "doc" || ext == "docx" || ext == "txt" || ext == "json" || ext == "xls" || ext == "xlsx" || ext == "ppt" || ext == "pptx" || ext == "xml" || ext == "html" || ext == "htm" || ext == "md" || ext == "csv" || ext == "log" || ext == "yaml" || ext == "yml" || ext == "rtf" || ext == "odt" || ext == "ods" || ext == "odp" || ext == "epub" || ext == "ini" || ext == "conf" || ext == "properties" || ext == "toml" -> "doc"
+            ext == "pdf" || ext == "doc" || ext == "docx" || ext == "txt" || ext == "json" || ext == "xls" || ext == "xlsx" || ext == "xlsm" || ext == "ppt" || ext == "pptx" || ext == "pptm" || ext == "pps" || ext == "ppsx" || ext == "xml" || ext == "html" || ext == "htm" || ext == "md" || ext == "csv" || ext == "tsv" || ext == "log" || ext == "yaml" || ext == "yml" || ext == "rtf" || ext == "odt" || ext == "ods" || ext == "odp" || ext == "epub" || ext == "ini" || ext == "conf" || ext == "properties" || ext == "toml" -> "doc"
             ext == "apk" || ext == "apks" || ext == "xapk" || ext == "apkm" || ext == "aab" -> "apk"
             else -> "file"
         }
@@ -1415,6 +1435,17 @@ class FileRepository(private val context: Context) {
         onProgress: (Float) -> Unit = {},
         checkPause: suspend () -> Unit = {}
     ) = withContext(Dispatchers.IO) {
+        if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(destDir)) {
+            com.filo.filemanager.data.SafStorageHelper.copyFilesToSaf(
+                context = context,
+                sourcePaths = sourcePaths,
+                destSafLocation = destDir,
+                onProgress = onProgress,
+                checkPause = checkPause,
+                deleteSourceAfter = false
+            )
+            return@withContext
+        }
         val destIsDrive = destDir == "drive" || destDir.startsWith("drive_id:")
         val destParentId = if (destDir == "drive") "root" else destDir.removePrefix("drive_id:")
 
@@ -1491,6 +1522,14 @@ class FileRepository(private val context: Context) {
                             createdFiles.add(path)
                         }
                     }
+                } else if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(path) && dest != null) {
+                    com.filo.filemanager.data.SafStorageHelper.copySafToLocal(
+                        context = context,
+                        safPath = path,
+                        destDir = dest,
+                        checkPause = checkPause,
+                        deleteSourceAfter = false
+                    )
                 } else {
                     val isSourceRestricted = path.contains("Android/data") || path.contains("Android/obb")
                     val destPath = File(dest, sourceName).absolutePath
@@ -1536,6 +1575,17 @@ class FileRepository(private val context: Context) {
         onProgress: (Float) -> Unit = {},
         checkPause: suspend () -> Unit = {}
     ) = withContext(Dispatchers.IO) {
+        if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(destDir)) {
+            com.filo.filemanager.data.SafStorageHelper.copyFilesToSaf(
+                context = context,
+                sourcePaths = sourcePaths,
+                destSafLocation = destDir,
+                onProgress = onProgress,
+                checkPause = checkPause,
+                deleteSourceAfter = true
+            )
+            return@withContext
+        }
         val destIsDrive = destDir == "drive" || destDir.startsWith("drive_id:")
         val destParentId = if (destDir == "drive") "root" else destDir.removePrefix("drive_id:")
 
@@ -1620,6 +1670,14 @@ class FileRepository(private val context: Context) {
                             createdFiles.add(path)
                         }
                     }
+                } else if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(path) && dest != null) {
+                    com.filo.filemanager.data.SafStorageHelper.copySafToLocal(
+                        context = context,
+                        safPath = path,
+                        destDir = dest,
+                        checkPause = checkPause,
+                        deleteSourceAfter = true
+                    )
                 } else {
                     val isSourceRestricted = path.contains("Android/data") || path.contains("Android/obb")
                     val destPath = File(dest, sourceName).absolutePath
@@ -1669,6 +1727,9 @@ class FileRepository(private val context: Context) {
     }
 
     suspend fun renameFile(path: String, newName: String): Boolean = withContext(Dispatchers.IO) {
+        if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(path)) {
+            return@withContext com.filo.filemanager.data.SafStorageHelper.rename(context, path, newName)
+        }
         if (path.startsWith("drive_id:")) {
             val fileId = path.removePrefix("drive_id:")
             try {
@@ -1740,7 +1801,7 @@ class FileRepository(private val context: Context) {
                     ext in listOf("mp4", "mkv", "avi", "mov", "webm") -> "video"
                     ext in listOf("mp3", "wav", "ogg", "flac", "m4a") -> "audio"
                     ext in listOf("zip", "rar", "7z", "tar", "gz") -> "archive"
-                    ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx") -> "doc"
+                    ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "csv", "tsv", "rtf", "odt") -> "doc"
                     ext == "apk" -> "apk"
                     else -> "file"
                 }
@@ -1929,7 +1990,7 @@ class FileRepository(private val context: Context) {
         var archiveSize = 0L
         var largeFilesSize = 0L
 
-        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv", "xml", "html", "htm", "md", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml")
+        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "pps", "ppsx", "csv", "tsv", "xml", "html", "htm", "md", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml")
         val imgExts = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "svg")
         val vidExts = setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "3gp", "ts", "m4v")
         val audioExts = setOf("mp3", "wav", "flac", "ogg", "m4a", "aac", "opus", "wma", "amr")
@@ -2469,7 +2530,7 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
                             ext in listOf("mp4", "mkv", "avi", "mov", "webm") -> "video"
                             ext in listOf("mp3", "wav", "ogg", "flac", "m4a") -> "audio"
                             ext in listOf("zip", "rar", "7z", "tar", "gz") -> "archive"
-                            ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx") -> "doc"
+                            ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "csv", "tsv", "rtf", "odt") -> "doc"
                             ext == "apk" -> "apk"
                             else -> "file"
                         }
@@ -2515,7 +2576,7 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
 
     private fun queryMediaStoreCategory(categoryKey: String): List<FileItem> {
         val key = categoryKey.lowercase(Locale.getDefault())
-        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv", "xml", "html", "htm", "md", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml")
+        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "pps", "ppsx", "csv", "tsv", "xml", "html", "htm", "md", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml")
         val imgExts = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "svg")
         val vidExts = setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "3gp", "ts", "m4v")
         val audioExts = setOf("mp3", "wav", "flac", "ogg", "m4a", "aac", "opus", "wma", "amr")
@@ -3174,7 +3235,7 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
                 ext in listOf("mp4", "mkv", "avi", "mov", "webm") -> "video"
                 ext in listOf("mp3", "wav", "ogg", "flac", "m4a", "aac", "opus") -> "audio"
                 ext in listOf("zip", "rar", "7z", "tar", "gz") -> "archive"
-                ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log") -> "doc"
+                ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "xml", "html", "htm", "md", "csv", "tsv", "log", "rtf", "odt") -> "doc"
                 ext == "apk" -> "apk"
                 else -> "file"
             }

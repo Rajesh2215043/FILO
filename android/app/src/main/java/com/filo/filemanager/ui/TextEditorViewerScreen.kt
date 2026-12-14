@@ -779,6 +779,22 @@ fun TextEditorViewerScreen(
 
             Spacer(modifier = Modifier.width(6.dp))
 
+            // Dark/Light viewer theme toggle
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onAction(AppAction.ToggleViewerTheme(colors.isDark))
+                },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = if (colors.isDark) Icons.Filled.DarkMode else Icons.Outlined.DarkMode,
+                    contentDescription = if (colors.isDark) "Switch to Light Mode" else "Switch to Dark Mode",
+                    tint = if (colors.isDark) colors.accent else colors.text,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
             // Find button
             IconButton(
                 onClick = {

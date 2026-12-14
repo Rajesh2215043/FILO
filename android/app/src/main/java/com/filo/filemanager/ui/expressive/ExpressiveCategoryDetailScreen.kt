@@ -3,6 +3,7 @@ package com.filo.filemanager.ui.expressive
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -30,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Folder
@@ -46,12 +48,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +67,12 @@ import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import com.filo.filemanager.AppAction
 import com.filo.filemanager.AppState
+import com.filo.filemanager.DocsGroupBy
+import com.filo.filemanager.DocsSortBy
 import com.filo.filemanager.FileItem
+import com.filo.filemanager.canonicalCategoryKey
+import com.filo.filemanager.groupCategoryItems
+import com.filo.filemanager.sortDocumentItems
 import com.filo.filemanager.ui.formatSize
 import com.filo.filemanager.ui.getFolderAccent
 import com.filo.filemanager.ui.theme.LocalAppFont
@@ -93,10 +104,36 @@ fun ExpressiveCategoryDetailScreen(
         )
     }
 
+    val canonicalKey = remember(categoryKey) { canonicalCategoryKey(categoryKey) }
+    val supportsSortAndGroup = remember(canonicalKey) { canonicalKey != "empty_folders" }
+    var showSortGroupSheet by remember { mutableStateOf(false) }
+    val collapsedGroups = remember(canonicalKey) { mutableStateMapOf<String, Boolean>() }
+
     val rawFiles = files ?: state.files
-    val smallPrepared = remember(rawFiles, supportsFolderBuckets) {
+    val activeSort = if (!supportsSortAndGroup) {
+        null
+    } else if (canonicalKey == "docs") {
+        state.docsSortBy
+    } else {
+        state.categorySortBy[canonicalKey] ?: DocsSortBy.DATE_DESC
+    }
+    val activeGroup = if (!supportsSortAndGroup) {
+        null
+    } else if (canonicalKey == "docs") {
+        state.docsGroupBy
+    } else {
+        state.categoryGroupBy[canonicalKey] ?: DocsGroupBy.DATE
+    }
+
+    val smallPrepared = remember(rawFiles, supportsFolderBuckets, canonicalKey, activeSort, activeGroup) {
         if (rawFiles.size <= 800) {
-            prepareCategoryDisplayData(rawFiles, includeFolders = supportsFolderBuckets)
+            prepareCategoryDisplayData(
+                rawFiles = rawFiles,
+                includeFolders = supportsFolderBuckets,
+                categoryKey = canonicalKey,
+                docsSortBy = activeSort,
+                docsGroupBy = activeGroup
+            )
         } else {
             null
         }
@@ -104,12 +141,19 @@ fun ExpressiveCategoryDetailScreen(
     val largePrepared by produceState<CategoryDisplayData?>(
         initialValue = null,
         key1 = rawFiles,
-        key2 = supportsFolderBuckets
+        key2 = supportsFolderBuckets,
+        key3 = Triple(canonicalKey, activeSort, activeGroup)
     ) {
         if (rawFiles.size > 800) {
             value = null
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                prepareCategoryDisplayData(rawFiles, includeFolders = supportsFolderBuckets)
+                prepareCategoryDisplayData(
+                    rawFiles = rawFiles,
+                    includeFolders = supportsFolderBuckets,
+                    categoryKey = canonicalKey,
+                    docsSortBy = activeSort,
+                    docsGroupBy = activeGroup
+                )
             }
         } else {
             value = null
@@ -133,22 +177,36 @@ fun ExpressiveCategoryDetailScreen(
         }
     }
 
-    val smallFolderPrepared = remember(selectedFolder) {
+    val effectiveFolderGroup = if (activeGroup == DocsGroupBy.FOLDER) DocsGroupBy.DATE else activeGroup
+    val smallFolderPrepared = remember(selectedFolder, canonicalKey, activeSort, effectiveFolderGroup) {
         if (selectedFolder != null && selectedFolder.files.size <= 800) {
-            prepareCategoryDisplayData(selectedFolder.files, includeFolders = false)
+            prepareCategoryDisplayData(
+                rawFiles = selectedFolder.files,
+                includeFolders = false,
+                categoryKey = canonicalKey,
+                docsSortBy = activeSort,
+                docsGroupBy = effectiveFolderGroup
+            )
         } else {
             null
         }
     }
     val largeFolderPrepared by produceState<CategoryDisplayData?>(
         initialValue = null,
-        key1 = selectedFolder
+        key1 = selectedFolder,
+        key2 = Triple(canonicalKey, activeSort, effectiveFolderGroup)
     ) {
         val bucket = selectedFolder
         if (bucket != null && bucket.files.size > 800) {
             value = null
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                prepareCategoryDisplayData(bucket.files, includeFolders = false)
+                prepareCategoryDisplayData(
+                    rawFiles = bucket.files,
+                    includeFolders = false,
+                    categoryKey = canonicalKey,
+                    docsSortBy = activeSort,
+                    docsGroupBy = effectiveFolderGroup
+                )
             }
         } else {
             value = null
@@ -220,6 +278,16 @@ fun ExpressiveCategoryDetailScreen(
             actions = {
                 val allSelected = sortedFiles.isNotEmpty() && sortedFiles.all { state.selectedFiles.contains(it.id) }
                 if (!showAllFolders || selectedFolder != null) {
+                    if (supportsSortAndGroup) {
+                        val effectiveSort = activeSort ?: DocsSortBy.DATE_DESC
+                        val effectiveGroup = activeGroup ?: DocsGroupBy.DATE
+                        OrionFilterIconButton(
+                            icon = Icons.AutoMirrored.Outlined.Sort,
+                            contentDescription = "Sort and group $categoryTitle",
+                            selected = effectiveSort != DocsSortBy.DATE_DESC || effectiveGroup != DocsGroupBy.DATE,
+                            onClick = { showSortGroupSheet = true }
+                        )
+                    }
                     OrionFilterIconButton(
                         icon = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
                         contentDescription = if (allSelected) "Deselect all" else "Select all",
@@ -404,21 +472,170 @@ fun ExpressiveCategoryDetailScreen(
                         }
                     }
 
+                    if (supportsSortAndGroup) {
+                        val effectiveSort = activeSort ?: DocsSortBy.DATE_DESC
+                        val effectiveGroup = activeGroup ?: DocsGroupBy.DATE
+                        item(key = "cat_sort_group_chip_bar", contentType = "cat_controls") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.card,
+                                    border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha)),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { showSortGroupSheet = true }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.Sort,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Sort: ${effectiveSort.shortLabel}",
+                                            fontFamily = LocalAppFont.current,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.text
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (effectiveGroup != DocsGroupBy.NONE) colors.accent.copy(alpha = 0.14f) else colors.card,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (effectiveGroup != DocsGroupBy.NONE) colors.accent.copy(alpha = 0.45f) else colors.line.copy(alpha = colors.lineAlpha)
+                                    ),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { showSortGroupSheet = true }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AccountTree,
+                                            contentDescription = null,
+                                            tint = if (effectiveGroup != DocsGroupBy.NONE) colors.accent else colors.muted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Group: ${effectiveGroup.shortLabel}",
+                                            fontFamily = LocalAppFont.current,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.text
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     val selectedFiles = state.selectedFiles
                     val isListMode = state.isListMode
                     targetGroupedByDate.forEach { (dateLabel, filesInGroup) ->
-                        item(key = "header_${targetFolderPath ?: "all"}_$dateLabel", contentType = "cat_date_header") {
-                            Text(
-                                text = dateLabel,
-                                fontFamily = LocalAppFont.current,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.muted,
-                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp)
-                            )
+                        val isCollapsed = dateLabel.isNotEmpty() && (collapsedGroups[dateLabel] == true)
+                        if (dateLabel.isNotEmpty()) {
+                            item(key = "header_${targetFolderPath ?: "all"}_$dateLabel", contentType = "cat_date_header") {
+                                val groupIds = remember(filesInGroup) { filesInGroup.map { it.id } }
+                                val selectedInGroup = remember(groupIds, selectedFiles) {
+                                    groupIds.count { selectedFiles.contains(it) }
+                                }
+                                val groupToggleState = when {
+                                    selectedInGroup == 0 -> ToggleableState.Off
+                                    selectedInGroup == groupIds.size && groupIds.isNotEmpty() -> ToggleableState.On
+                                    else -> ToggleableState.Indeterminate
+                                }
+                                val toggleGroupAction = remember(groupIds, groupToggleState, onAction) {
+                                    {
+                                        if (groupToggleState == ToggleableState.On) {
+                                            onAction(AppAction.DeselectFiles(groupIds))
+                                        } else {
+                                            onAction(AppAction.SelectFiles(groupIds))
+                                        }
+                                    }
+                                }
+                                val chevronRot by animateFloatAsState(
+                                    targetValue = if (isCollapsed) -90f else 0f,
+                                    animationSpec = tween(200),
+                                    label = "cat_group_chevron"
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                collapsedGroups[dateLabel] = !isCollapsed
+                                            }
+                                            .padding(vertical = 6.dp, horizontal = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = dateLabel,
+                                            fontFamily = LocalAppFont.current,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "${filesInGroup.size}",
+                                            fontFamily = LocalAppFont.current,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.muted.copy(alpha = 0.72f)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = Icons.Outlined.ExpandMore,
+                                            contentDescription = if (isCollapsed) "Expand $dateLabel" else "Collapse $dateLabel",
+                                            tint = colors.muted.copy(alpha = 0.8f),
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .rotate(chevronRot)
+                                        )
+                                    }
+                                    TriStateCheckbox(
+                                        state = groupToggleState,
+                                        onClick = toggleGroupAction,
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = colors.accent,
+                                            checkmarkColor = colors.ink,
+                                            uncheckedColor = colors.muted.copy(alpha = 0.65f)
+                                        ),
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "Select all items in $dateLabel"
+                                        }
+                                    )
+                                }
+                            }
                         }
 
-                        if (isListMode) {
+                        if (!isCollapsed && isListMode) {
                             itemsIndexed(
                                 items = filesInGroup,
                                 key = { _, f -> "cat_row_${targetFolderPath ?: "all"}_${dateLabel}_${f.id}" },
@@ -444,7 +661,7 @@ fun ExpressiveCategoryDetailScreen(
                                     )
                                 }
                             }
-                        } else {
+                        } else if (!isCollapsed) {
                             val rowChunks = filesInGroup.chunked(columns)
                             itemsIndexed(
                                 items = rowChunks,
@@ -485,13 +702,27 @@ fun ExpressiveCategoryDetailScreen(
             }
         }
         }
+
+        if (showSortGroupSheet && supportsSortAndGroup) {
+            CategorySortAndGroupBottomSheet(
+                categoryTitle = categoryTitle,
+                currentSort = activeSort ?: DocsSortBy.DATE_DESC,
+                currentGroup = activeGroup ?: DocsGroupBy.DATE,
+                onSelectSort = { onAction(AppAction.SetCategorySortBy(canonicalKey, it)) },
+                onSelectGroup = {
+                    collapsedGroups.clear()
+                    onAction(AppAction.SetCategoryGroupBy(canonicalKey, it))
+                },
+                onDismiss = { showSortGroupSheet = false }
+            )
+        }
     }
 }
 
 private val catImageExts = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic")
 private val catVideoExts = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v")
 private val catAudioExts = setOf("mp3", "flac", "wav", "m4a", "ogg")
-private val catDocExts = setOf("pdf", "doc", "docx", "txt", "xls", "xlsx", "ppt", "pptx")
+private val catDocExts = setOf("pdf", "doc", "docx", "txt", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "csv", "tsv", "rtf", "odt", "md", "json", "xml", "html", "htm")
 private val catApkExts = setOf("apk", "xapk")
 private val catArchiveExts = setOf("zip", "rar", "7z", "tar", "gz")
 private val catImageTypes = setOf("image", "images")
@@ -885,9 +1116,70 @@ private val categoryDateFormatLocal = object : ThreadLocal<SimpleDateFormat>() {
 
 private fun prepareCategoryDisplayData(
     rawFiles: List<FileItem>,
-    includeFolders: Boolean = false
+    includeFolders: Boolean = false,
+    categoryKey: String = "docs",
+    docsSortBy: DocsSortBy? = null,
+    docsGroupBy: DocsGroupBy? = null
 ): CategoryDisplayData {
     if (rawFiles.isEmpty()) return CategoryDisplayData(emptyList(), 0L, emptyMap(), emptyList())
+
+    if (docsSortBy != null && docsGroupBy != null) {
+        val sorted = sortDocumentItems(rawFiles, docsSortBy)
+        val grouped = groupCategoryItems(
+            items = sorted,
+            categoryKey = categoryKey,
+            groupBy = docsGroupBy,
+            sortBy = docsSortBy
+        )
+        var totalBytes = 0L
+        val folderMap = if (includeFolders) LinkedHashMap<String, MutableFolderAccumulator>(32) else null
+        for (file in sorted) {
+            totalBytes += file.sizeBytes
+            if (folderMap != null) {
+                val p = file.path
+                val lastSlash = p.lastIndexOf('/')
+                if (lastSlash > 0) {
+                    val parentPath = p.substring(0, lastSlash)
+                    val acc = folderMap.getOrPut(parentPath) {
+                        val prevSlash = parentPath.lastIndexOf('/')
+                        val folderName = if (prevSlash >= 0 && prevSlash < parentPath.length - 1) {
+                            parentPath.substring(prevSlash + 1)
+                        } else {
+                            "Storage"
+                        }
+                        MutableFolderAccumulator(
+                            path = parentPath,
+                            name = folderName,
+                            coverFile = file
+                        )
+                    }
+                    acc.files.add(file)
+                    acc.totalBytes += file.sizeBytes
+                }
+            }
+        }
+        val folderBuckets = if (folderMap != null && folderMap.isNotEmpty()) {
+            folderMap.values
+                .map { acc ->
+                    CategoryFolderBucket(
+                        path = acc.path,
+                        name = acc.name,
+                        files = acc.files,
+                        totalBytes = acc.totalBytes,
+                        coverFile = acc.coverFile
+                    )
+                }
+                .sortedWith(
+                    compareByDescending<CategoryFolderBucket> { it.files.size }
+                        .thenByDescending { it.coverFile.lastModified }
+                        .thenBy { it.name.lowercase(Locale.getDefault()) }
+                )
+        } else {
+            emptyList()
+        }
+        return CategoryDisplayData(sorted, totalBytes, grouped, folderBuckets)
+    }
+
     val alreadyDesc = rawFiles.size <= 1 || (0 until rawFiles.size - 1).all { rawFiles[it].lastModified >= rawFiles[it + 1].lastModified }
     val sorted = if (alreadyDesc) rawFiles else rawFiles.sortedByDescending { it.lastModified }
 
@@ -1315,5 +1607,147 @@ private fun fileIconForCategory(type: String, ext: String): ImageVector {
         type in catApkTypes || ext in catApkExts -> Icons.Outlined.Apps
         type in catArchiveTypes || ext in catArchiveExts -> Icons.Outlined.Archive
         else -> Icons.AutoMirrored.Outlined.InsertDriveFile
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun CategorySortAndGroupBottomSheet(
+    categoryTitle: String,
+    currentSort: DocsSortBy,
+    currentGroup: DocsGroupBy,
+    onSelectSort: (DocsSortBy) -> Unit,
+    onSelectGroup: (DocsGroupBy) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    val appFont = LocalAppFont.current
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.container,
+        contentColor = colors.text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.muted.copy(alpha = 0.4f)) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                text = "Sort & Group $categoryTitle",
+                fontFamily = appFont,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.text
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Group By",
+                fontFamily = appFont,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.muted
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DocsGroupBy.entries.forEach { group ->
+                    val selected = group == currentGroup
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectGroup(group) },
+                        label = {
+                            Text(
+                                text = group.label,
+                                fontFamily = appFont,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        },
+                        leadingIcon = if (selected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        } else null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = colors.accent.copy(alpha = 0.2f),
+                            selectedLabelColor = colors.accent,
+                            selectedLeadingIconColor = colors.accent,
+                            containerColor = colors.card,
+                            labelColor = colors.text
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = colors.line.copy(alpha = colors.lineAlpha),
+                            selectedBorderColor = colors.accent
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Text(
+                text = "Sort By",
+                fontFamily = appFont,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.muted
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            val sortOptions = DocsSortBy.entries
+            sortOptions.forEachIndexed { idx, option ->
+                val selected = option == currentSort
+                val shape = orionSegmentedShape(idx, sortOptions.size, selected = selected, outerRadius = 18.dp, innerRadius = 6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (idx < sortOptions.lastIndex) 3.dp else 0.dp)
+                        .clip(shape)
+                        .background(if (selected) colors.accent.copy(alpha = 0.16f) else colors.card)
+                        .border(
+                            width = if (selected) 1.dp else 0.5.dp,
+                            color = if (selected) colors.accent else colors.line.copy(alpha = colors.lineAlpha * 0.7f),
+                            shape = shape
+                        )
+                        .clickable {
+                            onSelectSort(option)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = option.label,
+                        fontFamily = appFont,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) colors.accent else colors.text
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
