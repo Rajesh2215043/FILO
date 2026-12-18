@@ -217,8 +217,53 @@ fun DocumentViewerScreen(
     val invertColors = isViewerDark
     var showPagesGrid by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var showPdfToolsSheet by remember { mutableStateOf(false) }
     var isBottomExpanded by remember { mutableStateOf(false) }
-    var bookmarkedPages by remember { mutableStateOf(setOf<Int>()) }
+    var bookmarkedPages by remember(fileItem.path) {
+        mutableStateOf(ViewerPersistence.getBookmarks(context, fileItem.path))
+    }
+    var searchOpen by remember(fileItem.path) { mutableStateOf(false) }
+    var searchQuery by remember(fileItem.path) { mutableStateOf("") }
+    var searchMatches by remember(fileItem.path) { mutableStateOf<List<Int>>(emptyList()) }
+    var activeSearchIdx by remember(fileItem.path) { mutableIntStateOf(0) }
+    var isSearchingPdf by remember(fileItem.path) { mutableStateOf(false) }
+
+    var restoredLastPage by remember(fileItem.path) { mutableStateOf(false) }
+
+    // Restore last read page once renderer initializes
+    LaunchedEffect(fileItem.path, pageCount, rendererVersion) {
+        if (pageCount > 1) {
+            if (!restoredLastPage) {
+                val saved = ViewerPersistence.getLastPage(context, fileItem.path)
+                if (saved in 1 until pageCount && listState.firstVisibleItemIndex == 0) {
+                    listState.scrollToItem(saved)
+                }
+                restoredLastPage = true
+            }
+        }
+    }
+
+    LaunchedEffect(searchQuery, fileItem.path, searchOpen) {
+        if (!searchOpen || searchQuery.trim().length < 2) {
+            searchMatches = emptyList()
+            activeSearchIdx = 0
+            isSearchingPdf = false
+            return@LaunchedEffect
+        }
+        val f = File(fileItem.path)
+        if (!f.name.endsWith(".pdf", ignoreCase = true) || !f.exists()) {
+            searchMatches = emptyList()
+            return@LaunchedEffect
+        }
+        isSearchingPdf = true
+        val hits = PdfToolsHelper.searchPdfPages(context, f, searchQuery.trim())
+        searchMatches = hits
+        activeSearchIdx = 0
+        isSearchingPdf = false
+        if (hits.isNotEmpty()) {
+            listState.animateScrollToItem(hits.first())
+        }
+    }
 
     // Interactive PDF Text Selection state
     val isPdfDocument = remember(fileItem.name, renderer) {
@@ -265,6 +310,12 @@ fun DocumentViewerScreen(
                     abs((item.offset + item.size / 2) - viewportCenter)
                 }?.index ?: listState.firstVisibleItemIndex
             }
+        }
+    }
+
+    LaunchedEffect(fileItem.path, currentPage, pageCount, restoredLastPage) {
+        if (restoredLastPage && pageCount > 1) {
+            ViewerPersistence.saveLastPage(context, fileItem.path, currentPage)
         }
     }
 
@@ -564,11 +615,13 @@ fun DocumentViewerScreen(
                 },
                 onToggleBookmark = {
                     haptics.tap()
-                    bookmarkedPages = if (bookmarkedPages.contains(currentPage)) {
+                    val updated = if (bookmarkedPages.contains(currentPage)) {
                         bookmarkedPages - currentPage
                     } else {
                         bookmarkedPages + currentPage
                     }
+                    bookmarkedPages = updated
+                    ViewerPersistence.saveBookmarks(context, fileItem.path, updated)
                 },
                 onOpenPagesGrid = {
                     haptics.tap()
@@ -577,6 +630,35 @@ fun DocumentViewerScreen(
                 onOpenExport = {
                     haptics.tap()
                     showExportSheet = true
+                },
+                onOpenSearch = {
+                    haptics.tap()
+                    searchOpen = !searchOpen
+                    if (!searchOpen) searchQuery = ""
+                },
+                onOpenPdfTools = {
+                    haptics.tap()
+                    showPdfToolsSheet = true
+                },
+                searchOpen = searchOpen,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                searchMatchCount = searchMatches.size,
+                activeSearchIdx = activeSearchIdx,
+                isSearching = isSearchingPdf,
+                onPrevMatch = {
+                    if (searchMatches.isNotEmpty()) {
+                        val next = (activeSearchIdx - 1 + searchMatches.size) % searchMatches.size
+                        activeSearchIdx = next
+                        coroutineScope.launch { listState.animateScrollToItem(searchMatches[next]) }
+                    }
+                },
+                onNextMatch = {
+                    if (searchMatches.isNotEmpty()) {
+                        val next = (activeSearchIdx + 1) % searchMatches.size
+                        activeSearchIdx = next
+                        coroutineScope.launch { listState.animateScrollToItem(searchMatches[next]) }
+                    }
                 }
             )
         }
@@ -808,6 +890,18 @@ fun DocumentViewerScreen(
                 currentPage = currentPage,
                 onDismiss = { showExportSheet = false },
                 onFeedback = { msg -> onAction(AppAction.ShowToast(msg)) }
+            )
+        }
+
+        if (showPdfToolsSheet && isPdfDocument) {
+            PdfToolsBottomSheet(
+                pdfFile = File(fileItem.path),
+                currentPage = currentPage,
+                pageCount = pageCount,
+                onDismiss = { showPdfToolsSheet = false },
+                onCreatedPdf = { created ->
+                    onAction(AppAction.ShowToast("Created ${created.name} in Documents/FILO_PDF"))
+                }
             )
         }
 
@@ -1254,7 +1348,17 @@ private fun ExpressiveDocTopBar(
     onToggleInvert: () -> Unit,
     onToggleBookmark: () -> Unit,
     onOpenPagesGrid: () -> Unit,
-    onOpenExport: () -> Unit
+    onOpenExport: () -> Unit,
+    onOpenSearch: () -> Unit = {},
+    onOpenPdfTools: () -> Unit = {},
+    searchOpen: Boolean = false,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    searchMatchCount: Int = 0,
+    activeSearchIdx: Int = 0,
+    isSearching: Boolean = false,
+    onPrevMatch: () -> Unit = {},
+    onNextMatch: () -> Unit = {}
 ) {
     val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
@@ -1330,6 +1434,20 @@ private fun ExpressiveDocTopBar(
             }
 
             if (isPdf) {
+                IconButton(onClick = onOpenSearch) {
+                    Icon(
+                        imageVector = if (searchOpen) Icons.Filled.SearchOff else Icons.Outlined.Search,
+                        contentDescription = "Search in PDF",
+                        tint = if (searchOpen) colors.accent else colors.text
+                    )
+                }
+                IconButton(onClick = onOpenPdfTools) {
+                    Icon(
+                        imageVector = Icons.Outlined.Build,
+                        contentDescription = "PDF Tools",
+                        tint = colors.text
+                    )
+                }
                 IconButton(onClick = onOpenExport) {
                     Icon(
                         imageVector = Icons.Outlined.IosShare,
@@ -1362,6 +1480,43 @@ private fun ExpressiveDocTopBar(
                         contentDescription = "Pages",
                         tint = colors.text
                     )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = searchOpen && isPdf) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = { Text("Find text in PDF…", fontSize = 13.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    trailingIcon = {
+                        if (isSearching) {
+                            ExpressiveCircularLoader(size = 16.dp, strokeWidth = 2.dp, color = colors.accent)
+                        } else if (searchQuery.isNotEmpty()) {
+                            Text(
+                                text = if (searchMatchCount == 0) "0/0" else "${activeSearchIdx + 1}/$searchMatchCount",
+                                fontSize = 11.5.sp,
+                                color = colors.muted,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                        }
+                    }
+                )
+                IconButton(onClick = onPrevMatch, enabled = searchMatchCount > 0) {
+                    Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Previous match", tint = colors.text)
+                }
+                IconButton(onClick = onNextMatch, enabled = searchMatchCount > 0) {
+                    Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Next match", tint = colors.text)
                 }
             }
         }

@@ -50,6 +50,13 @@ fun CleanerScreen(
     val colors = ExpressiveTheme.colors
     val context = LocalContext.current
     val haptics = com.filo.filemanager.haptics.rememberHapticsController { state.haptics }
+    var showPowerTools by remember { mutableStateOf(false) }
+    var showAnalyzer by remember { mutableStateOf(false) }
+
+    if (showAnalyzer) {
+        FolderAnalyzerScreen(onClose = { showAnalyzer = false })
+        return
+    }
 
     BackHandler(enabled = true) {
         if (state.cleanerSelectedFiles.isNotEmpty()) {
@@ -78,6 +85,13 @@ fun CleanerScreen(
                         subtitle = "%.1f GB available on device".format(freeGb),
                         onBack = { onAction(AppAction.SetCleanerScreenVisible(false)) },
                         actions = {
+                            IconButton(onClick = { haptics.tap(); showPowerTools = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Handyman,
+                                    contentDescription = "Power Tools",
+                                    tint = colors.text
+                                )
+                            }
                             OrionSettingsAndTrashActions(
                                 onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
                                 onTrashClick = {
@@ -235,6 +249,13 @@ fun CleanerScreen(
                     }
                 }
             }
+        }
+
+        if (showPowerTools) {
+            PowerToolsHubSheet(
+                onDismiss = { showPowerTools = false },
+                onOpenAnalyzer = { showAnalyzer = true }
+            )
         }
     }
 }

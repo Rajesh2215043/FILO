@@ -9,6 +9,8 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -53,6 +55,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -121,11 +124,22 @@ fun VideoPlayerScreen(
 
     var isMuted by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var backgroundAudioEnabled by remember { mutableStateOf(false) }
+    var selectedSubtitleUri by remember(currentFile.path) { mutableStateOf<Uri?>(null) }
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var resizeOption by remember { mutableStateOf(VideoResizeOption.FIT) }
     var isLandscape by remember { mutableStateOf(false) }
+
+    val subtitlePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            selectedSubtitleUri = uri
+            onShowToast("Subtitle loaded")
+        }
+    }
 
     // Seek flash badge ("-10s" or "+10s")
     var seekBadgeText by remember { mutableStateOf<String?>(null) }
@@ -223,10 +237,10 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Pause local video if activity goes to background; keep playing if casting remotely
-    DisposableEffect(lifecycleOwner, activePlayer, isCastSessionAvailable) {
+    // Pause local video if activity goes to background unless casting or background audio enabled
+    DisposableEffect(lifecycleOwner, activePlayer, isCastSessionAvailable, backgroundAudioEnabled) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && !isCastSessionAvailable) {
+            if (event == Lifecycle.Event.ON_PAUSE && !isCastSessionAvailable && !backgroundAudioEnabled) {
                 activePlayer.pause()
             }
         }
@@ -236,26 +250,59 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Load current video into CastPlayer / ExoPlayer
-    LaunchedEffect(currentFile.path) {
+    // Load current video (with optional external or sibling .srt/.vtt subtitle track) into CastPlayer / ExoPlayer
+    LaunchedEffect(currentFile.path, selectedSubtitleUri) {
+        val resumePos = if (selectedSubtitleUri != null && positionMs > 0L) positionMs else 0L
         playerError = null
         isBuffering = true
-        durationMs = 0L
-        positionMs = 0L
-        bufferedMs = 0L
+        if (resumePos == 0L) {
+            durationMs = 0L
+            positionMs = 0L
+            bufferedMs = 0L
+        }
         val mediaItem = withContext(Dispatchers.IO) {
-            FiloCastManager.buildCastAwareMediaItem(
+            val baseItem = FiloCastManager.buildCastAwareMediaItem(
                 context = context,
                 path = currentFile.path,
                 title = currentFile.name,
                 isRemoteActive = isCastSessionAvailable
             )
+            if (isCastSessionAvailable) return@withContext baseItem
+
+            // Resolve picked subtitle or auto-detect sibling .srt / .vtt next to the video
+            val subUri = selectedSubtitleUri ?: run {
+                val vid = File(currentFile.path)
+                val parent = vid.parentFile
+                val baseName = vid.nameWithoutExtension
+                if (parent != null) {
+                    listOf("srt", "vtt")
+                        .map { File(parent, "$baseName.$it") }
+                        .firstOrNull { it.exists() && it.isFile }
+                        ?.let { Uri.fromFile(it) }
+                } else null
+            }
+
+            if (subUri != null) {
+                val subPath = subUri.toString().lowercase()
+                val mime = if (subPath.endsWith(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
+                val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
+                    .setMimeType(mime)
+                    .setLanguage("en")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+                baseItem.buildUpon()
+                    .setSubtitleConfigurations(listOf(subConfig))
+                    .build()
+            } else {
+                baseItem
+            }
         }
         if (isCastSessionAvailable) {
             FiloCastManager.updateActiveMedia(CastMediaKind.VIDEO, currentFile.name)
         }
         activePlayer.setMediaItem(mediaItem)
         activePlayer.prepare()
+        if (resumePos > 0L) activePlayer.seekTo(resumePos)
         activePlayer.playWhenReady = true
     }
 
@@ -628,6 +675,60 @@ fun VideoPlayerScreen(
                                 color = Color.White.copy(alpha = 0.72f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .orionSpringClick(CircleShape) {
+                                    haptics.tap()
+                                    subtitlePicker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "*/*"))
+                                }
+                                .background(
+                                    if (selectedSubtitleUri != null) Color(0xFF3B82F6).copy(alpha = 0.5f)
+                                    else Color.White.copy(alpha = 0.14f),
+                                    CircleShape
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Subtitles,
+                                contentDescription = "Load subtitles (.srt / .vtt)",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .orionSpringClick(CircleShape) {
+                                    haptics.tap()
+                                    backgroundAudioEnabled = !backgroundAudioEnabled
+                                    onShowToast(
+                                        if (backgroundAudioEnabled) "Background audio enabled"
+                                        else "Background audio disabled"
+                                    )
+                                }
+                                .background(
+                                    if (backgroundAudioEnabled) Color(0xFF10B981).copy(alpha = 0.55f)
+                                    else Color.White.copy(alpha = 0.14f),
+                                    CircleShape
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Headphones,
+                                contentDescription = "Background audio",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
 

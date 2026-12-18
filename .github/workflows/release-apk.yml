@@ -1,0 +1,69 @@
+name: Verify & Build Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to verify against versionName (e.g. v3.6.1)'
+        required: false
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Verify release tag matches build.gradle versionName
+        working-directory: android
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.release_tag }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:verifyReleaseVersion --no-daemon
+
+      - name: Run unit tests
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Verify APK metadata matches tag
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.release_tag }}
+        run: |
+          ACTUAL=$(jq -r '.elements[0].versionName' android/app/build/outputs/apk/release/output-metadata.json)
+          CODE=$(jq -r '.elements[0].versionCode' android/app/build/outputs/apk/release/output-metadata.json)
+          if [ -n "$RELEASE_TAG" ]; then
+            EXPECTED="${RELEASE_TAG#v}"
+            echo "Built APK: versionName=$ACTUAL versionCode=$CODE (expected=$EXPECTED)"
+            if [ "$ACTUAL" != "$EXPECTED" ]; then
+              echo "ERROR: APK versionName ($ACTUAL) does not match tag ($RELEASE_TAG)"
+              exit 1
+            fi
+          else
+            echo "Built APK: versionName=$ACTUAL versionCode=$CODE (no release tag supplied)"
+          fi
+          sha256sum android/app/build/outputs/apk/release/app-release.apk > app-release.apk.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: filo-release-apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            app-release.apk.sha256

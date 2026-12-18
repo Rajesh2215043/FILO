@@ -381,6 +381,7 @@ fun SiftApp(
                     val isDocumentViewerFile = viewingExt in setOf("pdf", "pptx", "pptm", "ppt", "ppsx", "pps", "odp")
                     val isRichDocumentFile = viewingExt in setOf("docx", "doc", "rtf", "odt")
                     val isSpreadsheetFile = viewingExt in setOf("xlsx", "xlsm", "xls", "ods", "csv", "tsv")
+                    val isBookOrComicFile = viewingExt in setOf("epub", "cbz", "cbr")
                     val isPlainText = viewingExt in TEXT_VIEWABLE_EXTENSIONS ||
                         (viewingExt.isEmpty() && viewingFile.name.startsWith("."))
                     val isViewerDark = when (state.viewerThemeMode) {
@@ -417,6 +418,14 @@ fun SiftApp(
                                     onAction = onAction,
                                     cornerRoundness = state.cornerRoundness,
                                     isViewerDark = isViewerDark
+                                )
+                            }
+                            isBookOrComicFile -> {
+                                BookAndComicViewerScreen(
+                                    fileItem = viewingFile,
+                                    isViewerDark = isViewerDark,
+                                    onClose = { onAction(AppAction.CloseFileViewer) },
+                                    onAction = onAction
                                 )
                             }
                             isRichDocumentFile -> {

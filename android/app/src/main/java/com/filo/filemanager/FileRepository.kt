@@ -659,6 +659,69 @@ class FileRepository(private val context: Context) {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
     }
     private fun getShortDateFormat(): SimpleDateFormat = shortDateFormatLocal.get()!!
+
+    // Fast day-bucket date formatter cache (avoids thousands of SimpleDateFormat calls per folder load)
+    private val dayDateCache = java.util.concurrent.ConcurrentHashMap<Long, String>(512)
+    @Volatile
+    private var dayDateCacheLocaleTag: String = ""
+    @Volatile
+    private var dayDateCacheTzOffset: Int = 0
+
+    private fun formatDayFast(lastModified: Long, dateFormat: SimpleDateFormat): String {
+        if (lastModified <= 0L) return ""
+        val localeTag = Locale.getDefault().toLanguageTag()
+        val tzOffset = dateFormat.timeZone.getOffset(lastModified)
+        if (localeTag != dayDateCacheLocaleTag || tzOffset != dayDateCacheTzOffset) {
+            dayDateCache.clear()
+            dayDateCacheLocaleTag = localeTag
+            dayDateCacheTzOffset = tzOffset
+        }
+        val dayKey = (lastModified + tzOffset) / 86_400_000L
+        dayDateCache[dayKey]?.let { return it }
+        val formatted = dateFormat.format(Date(lastModified))
+        if (dayDateCache.size > 4096) dayDateCache.clear()
+        dayDateCache[dayKey] = formatted
+        return formatted
+    }
+
+    private data class CachedCategory(
+        val items: List<FileItem>,
+        val timestampMs: Long,
+        val volumeRoots: Set<String>
+    )
+
+    private val categoryMemoryCache = java.util.concurrent.ConcurrentHashMap<String, CachedCategory>()
+    private val categoryCacheTtlMs = 45_000L
+
+    fun invalidateCategoryCache() {
+        categoryMemoryCache.clear()
+    }
+
+    private val extToTypeMap: Map<String, String> = HashMap<String, String>(96).apply {
+        listOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "svg").forEach { put(it, "image") }
+        listOf("mp4", "mkv", "avi", "mov", "webm", "wmv", "flv", "3gp", "ts", "m4v").forEach { put(it, "video") }
+        listOf("mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "wma", "amr").forEach { put(it, "audio") }
+        listOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz").forEach { put(it, "archive") }
+        listOf(
+            "pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm",
+            "pps", "ppsx", "xml", "html", "htm", "md", "csv", "tsv", "log", "yaml", "yml",
+            "rtf", "odt", "ods", "odp", "epub", "cbz", "cbr", "ini", "conf", "properties", "toml"
+        ).forEach { put(it, "doc") }
+        listOf("apk", "apks", "xapk", "apkm", "aab").forEach { put(it, "apk") }
+    }
+
+    private fun fastLowerExtension(name: String, isFolder: Boolean): String {
+        if (isFolder) return ""
+        val dotIndex = name.lastIndexOf('.')
+        if (dotIndex <= 0 || dotIndex >= name.length - 1) return ""
+        val len = name.length - dotIndex - 1
+        val chars = CharArray(len)
+        for (i in 0 until len) {
+            val c = name[dotIndex + 1 + i]
+            chars[i] = if (c in 'A'..'Z') (c + 32) else c
+        }
+        return String(chars)
+    }
     
     fun hashPassword(password: String): String {
         val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(password.toByteArray())
@@ -1081,21 +1144,8 @@ class FileRepository(private val context: Context) {
         locked: Set<String>,
         dateFormat: SimpleDateFormat
     ): FileItem {
-        val dotIndex = if (isFolder) -1 else name.lastIndexOf('.')
-        val ext = if (dotIndex > 0 && dotIndex < name.length - 1) {
-            name.substring(dotIndex + 1).lowercase(Locale.getDefault())
-        } else ""
-
-        val type = when {
-            isFolder -> "folder"
-            ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "gif" || ext == "bmp" || ext == "webp" || ext == "heic" || ext == "heif" || ext == "svg" -> "image"
-            ext == "mp4" || ext == "mkv" || ext == "avi" || ext == "mov" || ext == "webm" || ext == "wmv" || ext == "flv" || ext == "3gp" || ext == "ts" || ext == "m4v" -> "video"
-            ext == "mp3" || ext == "wav" || ext == "ogg" || ext == "flac" || ext == "m4a" || ext == "aac" || ext == "opus" || ext == "wma" || ext == "amr" -> "audio"
-            ext == "zip" || ext == "rar" || ext == "7z" || ext == "tar" || ext == "gz" || ext == "bz2" || ext == "xz" -> "archive"
-            ext == "pdf" || ext == "doc" || ext == "docx" || ext == "txt" || ext == "json" || ext == "xls" || ext == "xlsx" || ext == "xlsm" || ext == "ppt" || ext == "pptx" || ext == "pptm" || ext == "pps" || ext == "ppsx" || ext == "xml" || ext == "html" || ext == "htm" || ext == "md" || ext == "csv" || ext == "tsv" || ext == "log" || ext == "yaml" || ext == "yml" || ext == "rtf" || ext == "odt" || ext == "ods" || ext == "odp" || ext == "epub" || ext == "ini" || ext == "conf" || ext == "properties" || ext == "toml" -> "doc"
-            ext == "apk" || ext == "apks" || ext == "xapk" || ext == "apkm" || ext == "aab" -> "apk"
-            else -> "file"
-        }
+        val ext = fastLowerExtension(name, isFolder)
+        val type = if (isFolder) "folder" else (extToTypeMap[ext] ?: "file")
 
         val kind = when (type) {
             "folder" -> "folder"
@@ -1106,7 +1156,7 @@ class FileRepository(private val context: Context) {
         }
 
         val sizeStr = if (isFolder) "" else formatSize(sizeBytes)
-        val changedStr = if (lastModified > 0L) dateFormat.format(Date(lastModified)) else ""
+        val changedStr = if (lastModified > 0L) formatDayFast(lastModified, dateFormat) else ""
         val durationStr: String? = if (type == "video") videoDurationCache[fullPath] else null
 
         return FileItem(
@@ -1377,15 +1427,20 @@ class FileRepository(private val context: Context) {
     }
 
     private fun formatSize(bytes: Long): String {
-        if (bytes <= 0) return "0 B"
+        if (bytes <= 0L) return "0 B"
+        if (bytes < 1024L) return "$bytes B"
         val units = arrayOf("B", "KB", "MB", "GB", "TB")
         var value = bytes.toDouble()
         var digitGroups = 0
-        while (value >= 1024 && digitGroups < units.size - 1) {
+        while (value >= 1024.0 && digitGroups < units.size - 1) {
             value /= 1024.0
             digitGroups++
         }
-        return String.format(java.util.Locale.US, "%.2f %s", value, units[digitGroups])
+        val rounded = ((value * 100.0) + 0.5).toLong()
+        val whole = rounded / 100L
+        val frac = rounded % 100L
+        val fracStr = if (frac < 10L) "0$frac" else "$frac"
+        return "$whole.$fracStr ${units[digitGroups]}"
     }
 
     private fun calculateTotalSize(paths: List<String>): Long {
@@ -1435,6 +1490,7 @@ class FileRepository(private val context: Context) {
         onProgress: (Float) -> Unit = {},
         checkPause: suspend () -> Unit = {}
     ) = withContext(Dispatchers.IO) {
+        invalidateCategoryCache()
         if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(destDir)) {
             com.filo.filemanager.data.SafStorageHelper.copyFilesToSaf(
                 context = context,
@@ -1575,6 +1631,7 @@ class FileRepository(private val context: Context) {
         onProgress: (Float) -> Unit = {},
         checkPause: suspend () -> Unit = {}
     ) = withContext(Dispatchers.IO) {
+        invalidateCategoryCache()
         if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(destDir)) {
             com.filo.filemanager.data.SafStorageHelper.copyFilesToSaf(
                 context = context,
@@ -1727,6 +1784,7 @@ class FileRepository(private val context: Context) {
     }
 
     suspend fun renameFile(path: String, newName: String): Boolean = withContext(Dispatchers.IO) {
+        invalidateCategoryCache()
         if (com.filo.filemanager.data.SafStorageHelper.isSafLocation(path)) {
             return@withContext com.filo.filemanager.data.SafStorageHelper.rename(context, path, newName)
         }
@@ -1952,11 +2010,18 @@ class FileRepository(private val context: Context) {
     private var lastScannedVolumeRoots: Set<String> = emptySet()
 
     private fun canonicalPathKey(path: String): String {
-        return try {
-            File(path).canonicalPath
-        } catch (_: Exception) {
-            path.trimEnd('/').ifEmpty { "/" }
+        // Pure string normalization to avoid slow realpath()/stat() syscalls per row on Android FUSE storage
+        var p = path.trim()
+        if (p.isEmpty()) return "/"
+        if (p.startsWith("/sdcard/")) {
+            p = "/storage/emulated/0/" + p.removePrefix("/sdcard/")
+        } else if (p == "/sdcard") {
+            p = "/storage/emulated/0"
         }
+        if (p.contains("//")) {
+            p = p.replace(Regex("/+"), "/")
+        }
+        return p.trimEnd('/').ifEmpty { "/" }
     }
 
     suspend fun scanDeviceForCleaner(): CleanerData = withContext(Dispatchers.IO) {
@@ -2332,6 +2397,7 @@ class FileRepository(private val context: Context) {
     val trashDir = File(Environment.getExternalStorageDirectory(), ".filo_trash")
 
 suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
+        invalidateCategoryCache()
         if (!trashDir.exists()) trashDir.mkdirs()
         
         val noMedia = File(trashDir, ".nomedia")
@@ -2576,18 +2642,18 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
 
     private fun queryMediaStoreCategory(categoryKey: String): List<FileItem> {
         val key = categoryKey.lowercase(Locale.getDefault())
-        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "pps", "ppsx", "csv", "tsv", "xml", "html", "htm", "md", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "ini", "conf", "properties", "toml")
+        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "pps", "ppsx", "csv", "tsv", "xml", "html", "htm", "md", "log", "yaml", "yml", "rtf", "odt", "ods", "odp", "epub", "cbz", "cbr", "ini", "conf", "properties", "toml")
         val imgExts = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "svg")
         val vidExts = setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "3gp", "ts", "m4v")
         val audioExts = setOf("mp3", "wav", "flac", "ogg", "m4a", "aac", "opus", "wma", "amr")
         val appExts = setOf("apk", "apks", "xapk", "apkm", "aab")
-        val archiveExts = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
+        val archiveExts = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz")
 
         val pinned = getPinnedFiles()
         val locked = getLockedFiles()
         val dateFormat = getShortDateFormat()
-        val results = ArrayList<FileItem>(256)
-        val seenKeys = HashSet<String>(512)
+        val results = ArrayList<FileItem>(512)
+        val seenKeys = HashSet<String>(1024)
         var idCounter = 400000
 
         val mountedRoots = com.filo.filemanager.data.StorageUtils.getAllMountedStorageRoots(context)
@@ -2647,12 +2713,31 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
             setOf("external")
         }
 
-        val selection = when (key) {
+        // Push extension/size/directory filtering down to SQLite inside MediaStore to cut IPC rows by 10x-20x
+        val dataColName = android.provider.MediaStore.MediaColumns.DATA
+        val sizeColName = android.provider.MediaStore.MediaColumns.SIZE
+        val isTypedMedia = key in setOf("image", "images", "video", "videos", "audio", "music")
+        val (selection, selectionArgs) = when (key) {
             "large", "largefiles", "large files", "other files", "other" ->
-                "${android.provider.MediaStore.MediaColumns.SIZE} >= ?"
-            else -> null
+                ("$sizeColName >= ? AND $dataColName NOT LIKE '%/.%' AND $dataColName NOT LIKE '%/Android/data/%' AND $dataColName NOT LIKE '%/Android/obb/%'") to
+                    arrayOf((50L * 1024L * 1024L).toString())
+            "doc", "docs", "documents" -> {
+                val clause = docExts.joinToString(" OR ") { "$dataColName LIKE ?" }
+                ("($clause) AND $sizeColName >= 0 AND $dataColName NOT LIKE '%/.%' AND $dataColName NOT LIKE '%/Android/data/%' AND $dataColName NOT LIKE '%/Android/obb/%'") to
+                    docExts.map { "%.$it" }.toTypedArray()
+            }
+            "apk", "apks", "app", "apps" -> {
+                val clause = appExts.joinToString(" OR ") { "$dataColName LIKE ?" }
+                ("($clause) AND $dataColName NOT LIKE '%/.%' AND $dataColName NOT LIKE '%/Android/data/%' AND $dataColName NOT LIKE '%/Android/obb/%'") to
+                    appExts.map { "%.$it" }.toTypedArray()
+            }
+            "archive", "archives" -> {
+                val clause = archiveExts.joinToString(" OR ") { "$dataColName LIKE ?" }
+                ("($clause) AND $dataColName NOT LIKE '%/.%' AND $dataColName NOT LIKE '%/Android/data/%' AND $dataColName NOT LIKE '%/Android/obb/%'") to
+                    archiveExts.map { "%.$it" }.toTypedArray()
+            }
+            else -> ("$dataColName NOT LIKE '%/.%' AND $dataColName NOT LIKE '%/Android/data/%' AND $dataColName NOT LIKE '%/Android/obb/%'") to null
         }
-        val selectionArgs = if (selection != null) arrayOf((50L * 1024L * 1024L).toString()) else null
 
         val projection = arrayOf(
             android.provider.MediaStore.MediaColumns.DATA,
@@ -2684,27 +2769,21 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
 
                     while (cursor.moveToNext()) {
                         val path = if (dataCol >= 0) cursor.getString(dataCol) else null
-                        if (path.isNullOrEmpty() || path.contains("/.") || path.contains("/Android/data") || path.contains("/Android/obb") || path.contains("/.filo_trash") || path.contains("/.filo_vault")) continue
+                        if (path.isNullOrEmpty() || path.contains("/.filo_trash") || path.contains("/.filo_vault")) continue
                         val name = (if (nameCol >= 0) cursor.getString(nameCol) else null) ?: path.substringAfterLast('/')
-                        if (name.startsWith(".")) continue
+                        if (name.isEmpty() || name.startsWith(".")) continue
 
-                        val f = File(path)
-                        if (f.exists() && f.isDirectory) continue
-
-                        val dotIdx = name.lastIndexOf('.')
-                        val ext = if (dotIdx > 0 && dotIdx < name.length - 1) name.substring(dotIdx + 1).lowercase(Locale.getDefault()) else ""
-
-                        val matches = when (key) {
-                            "image", "images" -> true
-                            "video", "videos" -> true
-                            "audio", "music" -> true
-                            "doc", "docs", "documents" -> ext in docExts
-                            "apk", "apks", "app", "apps" -> ext in appExts
-                            "archive", "archives" -> ext in archiveExts
-                            "large", "largefiles", "large files", "other files", "other" -> ext.isNotEmpty()
-                            else -> false
+                        if (!isTypedMedia) {
+                            val ext = fastLowerExtension(name, false)
+                            val matches = when (key) {
+                                "doc", "docs", "documents" -> ext in docExts
+                                "apk", "apks", "app", "apps" -> ext in appExts
+                                "archive", "archives" -> ext in archiveExts
+                                "large", "largefiles", "large files", "other files", "other" -> ext.isNotEmpty()
+                                else -> false
+                            }
+                            if (!matches) continue
                         }
-                        if (!matches) continue
 
                         val cKey = canonicalPathKey(path)
                         if (!seenKeys.add(cKey)) continue
@@ -2732,13 +2811,12 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
             }
         }
 
-        // Supplement with direct filesystem walk on all removable/SD/OTG roots (and common audio dirs on primary)
-        // so unindexed SD card audio, docs, archives, apps, videos, and large files are never missing.
+        // Supplement with direct filesystem walk on removable/SD/OTG roots only (and primary audio dirs only if MediaStore returned nothing)
         val rootsToWalk = buildList {
             for (vol in mountedRoots) {
                 if (!vol.isPrimary) {
                     add(File(vol.path))
-                } else if (key == "audio" || key == "music") {
+                } else if ((key == "audio" || key == "music") && results.isEmpty()) {
                     val primary = File(vol.path)
                     for (sub in listOf("Music", "Recordings", "Audiobooks", "Podcasts", "Ringtones", "Notifications", "Alarms", "Download", "Downloads")) {
                         val cand = File(primary, sub)
@@ -2836,8 +2914,20 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
             return@withContext cached
         }
 
+        // Fast TTL in-memory cache so reopening Images/Docs/Videos/etc. is instantaneous
+        val memCached = categoryMemoryCache[key]
+        val nowMs = System.currentTimeMillis()
+        if (!forceRefresh && memCached != null &&
+            memCached.volumeRoots == currentMountedRoots &&
+            (nowMs - memCached.timestampMs) < categoryCacheTtlMs
+        ) {
+            return@withContext memCached.items
+        }
+
         if (key in setOf("image", "images", "video", "videos", "audio", "music", "doc", "docs", "documents", "apk", "apks", "app", "apps", "archive", "archives", "download", "downloads", "large", "largefiles", "large files", "other files", "other")) {
-            return@withContext queryMediaStoreCategory(key)
+            val loaded = queryMediaStoreCategory(key)
+            categoryMemoryCache[key] = CachedCategory(loaded, System.currentTimeMillis(), currentMountedRoots)
+            return@withContext loaded
         }
 
         if (!forceRefresh && cleanerData != null && currentMountedRoots == lastScannedVolumeRoots) {
@@ -3097,6 +3187,7 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
 
     suspend fun moveToVault(paths: List<String>): Int = withContext(Dispatchers.IO) {
         if (paths.isEmpty()) return@withContext 0
+        invalidateCategoryCache()
         if (!vaultDir.exists()) vaultDir.mkdirs()
         val noMedia = File(vaultDir, ".nomedia")
         if (!noMedia.exists()) {

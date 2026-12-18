@@ -12,8 +12,8 @@ android {
         applicationId "com.filo.filemanager"
         minSdk 26
         targetSdk 36
-        versionCode 44
-        versionName "3.5.8"
+        versionCode 46
+        versionName "3.6.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -196,6 +196,28 @@ configurations {
         exclude group: 'xpp3', module: 'xpp3'
         exclude group: 'xpp3', module: 'xpp3_min'
         exclude group: 'xmlpull', module: 'xmlpull'
+    }
+}
+
+tasks.register("verifyReleaseVersion") {
+    group = "verification"
+    description = "Verifies android.defaultConfig.versionName matches -PreleaseTag / RELEASE_TAG and versionCode > 0."
+    doLast {
+        def vCode = android.defaultConfig.versionCode
+        def vName = android.defaultConfig.versionName
+        if (vCode == null || vCode <= 0) {
+            throw new org.gradle.api.GradleException("Invalid versionCode: ${vCode}")
+        }
+        def rawTag = (project.findProperty("releaseTag") ?: System.getenv("RELEASE_TAG") ?: "").toString().trim()
+        if (rawTag) {
+            def expected = rawTag.startsWith("v") ? rawTag.substring(1) : rawTag
+            if (vName != expected) {
+                throw new org.gradle.api.GradleException("Release tag mismatch! Tag='${rawTag}' expects versionName='${expected}', but build.gradle has versionName='${vName}' (versionCode=${vCode}).")
+            }
+            println("OK: Release tag '${rawTag}' matches versionName='${vName}' (versionCode=${vCode}).")
+        } else {
+            println("OK: versionName='${vName}', versionCode=${vCode} (no releaseTag supplied).")
+        }
     }
 }
 

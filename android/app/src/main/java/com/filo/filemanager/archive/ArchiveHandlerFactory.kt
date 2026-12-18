@@ -49,6 +49,36 @@ object ArchiveHandlerFactory {
             }
         }
 
-        throw UnsupportedArchiveFormatException("Unsupported archive format. Only ZIP and RAR are supported.")
+        val lowerName = (source.lastPathSegment ?: source.path ?: "").lowercase()
+
+        // GZIP magic bytes: 1F 8B (.tar.gz / .tgz / .gz)
+        if (bytesRead >= 2 && magicBytes[0] == 0x1F.toByte() && magicBytes[1] == 0x8B.toByte()) {
+            val isTarGz = lowerName.endsWith(".tar.gz") || lowerName.endsWith(".tgz")
+            return@withContext TarArchiveHandler(context, isGzipped = true, isStandaloneGzip = !isTarGz)
+        }
+
+        // Plain TAR archive (check extension or "ustar" signature at offset 257)
+        val isTar = lowerName.endsWith(".tar") || run {
+            try {
+                context.contentResolver.openInputStream(source)?.use { input ->
+                    var skipped = 0L
+                    while (skipped < 257L) {
+                        val s = input.skip(257L - skipped)
+                        if (s <= 0) break
+                        skipped += s
+                    }
+                    val sig = ByteArray(5)
+                    val read = if (skipped == 257L) input.read(sig) else 0
+                    read == 5 && String(sig, Charsets.US_ASCII) == "ustar"
+                } ?: false
+            } catch (_: Exception) {
+                false
+            }
+        }
+        if (isTar) {
+            return@withContext TarArchiveHandler(context, isGzipped = false, isStandaloneGzip = false)
+        }
+
+        throw UnsupportedArchiveFormatException("Unsupported archive format. Supported: ZIP, RAR, TAR, TAR.GZ, TGZ, and GZ.")
     }
 }

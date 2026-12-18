@@ -296,6 +296,34 @@ fun ExpressiveBrowseScreen(
             )
         }
 
+        // 1b. Smart Search Filter Chips (shown when searching or filter active)
+        var smartFilter by remember { mutableStateOf(SmartSearchFilter()) }
+        var contentSearchHits by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var contentSearchBusy by remember { mutableStateOf(false) }
+
+        LaunchedEffect(state.query, state.location, smartFilter.searchInsideText) {
+            if (smartFilter.searchInsideText && state.query.trim().length >= 2 && state.location.startsWith("/")) {
+                contentSearchBusy = true
+                contentSearchHits = SmartSearchHelper.searchInsideTextFiles(state.location, state.query)
+                contentSearchBusy = false
+            } else {
+                contentSearchHits = emptySet()
+                contentSearchBusy = false
+            }
+        }
+
+        val smartSearchContext = LocalContext.current
+        SmartSearchFilterRow(
+            visible = state.query.isNotEmpty() || smartFilter.isActive,
+            filter = smartFilter,
+            contentSearchBusy = contentSearchBusy,
+            onFilterChange = { smartFilter = it },
+            onSavePreset = {
+                SmartSearchHelper.saveFilter(smartSearchContext, smartFilter)
+                android.widget.Toast.makeText(smartSearchContext, "Search filter saved", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        )
+
         // 2. Storage Switcher + Controls Bar
         if (currentPageObj !is BrowseStoragePage.ConnectPrompt) {
             Row(
@@ -616,6 +644,34 @@ fun ExpressiveBrowseScreen(
                                 .fillMaxSize()
                                 .clipToBounds()
                         ) { snapshot ->
+                            val effectiveFiles = remember(snapshot.files, smartFilter, contentSearchHits, state.files) {
+                                val base = if (smartFilter.searchInsideText && contentSearchHits.isNotEmpty()) {
+                                    val byPath = snapshot.files.associateBy { it.path }.toMutableMap()
+                                    contentSearchHits.forEach { p ->
+                                        if (!byPath.containsKey(p)) {
+                                            val f = java.io.File(p)
+                                            if (f.isFile) {
+                                                byPath[p] = com.filo.filemanager.FileItem(
+                                                    id = p.hashCode(),
+                                                    name = f.name,
+                                                    type = "doc",
+                                                    kind = "doc",
+                                                    size = "",
+                                                    changed = "",
+                                                    owner = "Me",
+                                                    path = p,
+                                                    sizeBytes = f.length(),
+                                                    lastModified = f.lastModified()
+                                                )
+                                            }
+                                        }
+                                    }
+                                    byPath.values.toList()
+                                } else {
+                                    snapshot.files
+                                }
+                                SmartSearchHelper.filterItems(base, smartFilter)
+                            }
                             PullToRefreshBox(
                                 isRefreshing = state.isRefreshing,
                                 onRefresh = { onAction(AppAction.Refresh) },
@@ -623,7 +679,7 @@ fun ExpressiveBrowseScreen(
                             ) {
                                 if (snapshot.showSkeleton) {
                                     OrionListSkeleton(rows = 7)
-                                } else if (snapshot.errorMessage != null && snapshot.files.isEmpty()) {
+                                } else if (snapshot.errorMessage != null && effectiveFiles.isEmpty()) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -648,7 +704,7 @@ fun ExpressiveBrowseScreen(
                                             modifier = Modifier.padding(horizontal = 16.dp)
                                         )
                                     }
-                                } else if (snapshot.files.isEmpty()) {
+                                } else if (effectiveFiles.isEmpty()) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -687,7 +743,7 @@ fun ExpressiveBrowseScreen(
                                                 folderListState.firstVisibleItemIndex to folderListState.firstVisibleItemScrollOffset
                                         }
                                     }
-                                    val totalCount = snapshot.files.size
+                                    val totalCount = effectiveFiles.size
                                     val selectedFiles = state.selectedFiles
                                     LazyColumn(
                                         state = folderListState,
@@ -698,7 +754,7 @@ fun ExpressiveBrowseScreen(
                                         contentPadding = PaddingValues(bottom = 130.dp)
                                     ) {
                                         itemsIndexed(
-                                            items = snapshot.files,
+                                            items = effectiveFiles,
                                             key = { _, file -> file.path },
                                             contentType = { _, file -> if (file.type == "folder") "browse_folder" else "browse_file" }
                                         ) { index, file ->
@@ -742,7 +798,7 @@ fun ExpressiveBrowseScreen(
                                         contentPadding = PaddingValues(bottom = 130.dp)
                                     ) {
                                         items(
-                                            items = snapshot.files,
+                                            items = effectiveFiles,
                                             key = { it.path },
                                             contentType = { if (it.type == "folder") "browse_grid_folder" else "browse_grid_file" }
                                         ) { file ->

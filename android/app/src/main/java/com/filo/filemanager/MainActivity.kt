@@ -552,6 +552,11 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        when (intent.getStringExtra("widget_target")) {
+            "cleaner" -> { viewModel.setCleanerScreenVisible(true); return }
+            "downloads" -> { viewModel.setLocation("category/downloads", "Downloads"); return }
+            "browse" -> { viewModel.setLocation(android.os.Environment.getExternalStorageDirectory().absolutePath, "Internal Storage"); return }
+        }
         val action = intent.action ?: return
         when (action) {
             Intent.ACTION_SEND -> {

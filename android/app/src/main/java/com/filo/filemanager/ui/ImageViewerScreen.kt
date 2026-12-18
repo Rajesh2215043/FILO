@@ -107,6 +107,7 @@ fun ImageViewerScreen(
     var showControls by remember { mutableStateOf(true) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var showEditorSheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var dismissDragProgress by remember { mutableFloatStateOf(0f) }
 
@@ -315,6 +316,10 @@ fun ImageViewerScreen(
                             haptics.tap()
                             showExportSheet = true
                         },
+                        onEditClick = {
+                            haptics.tap()
+                            showEditorSheet = true
+                        },
                         onDeleteClick = {
                             haptics.tap()
                             showDeleteConfirm = true
@@ -329,6 +334,16 @@ fun ImageViewerScreen(
                 files = listOf(currentFile),
                 onDismiss = { showExportSheet = false },
                 onFeedback = { msg -> onAction(AppAction.ShowToast(msg)) }
+            )
+        }
+
+        if (showEditorSheet && currentFile != null && currentFile.path.startsWith("/")) {
+            ImageEditorBottomSheet(
+                sourceFile = File(currentFile.path),
+                onDismiss = { showEditorSheet = false },
+                onSaved = {
+                    onAction(AppAction.Reload)
+                }
             )
         }
 
@@ -648,6 +663,7 @@ private fun AestheticFloatingActionDock(
     file: FileItem,
     context: Context,
     onExportClick: () -> Unit,
+    onEditClick: () -> Unit = {},
     onDeleteClick: () -> Unit
 ) {
     val haptics = LocalHaptics.current
@@ -699,18 +715,22 @@ private fun AestheticFloatingActionDock(
                 label = "Edit",
                 onClick = {
                     haptics.tap()
-                    try {
-                        val uri = androidx.core.content.FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            File(file.path)
-                        )
-                        val intent = Intent(Intent.ACTION_EDIT).apply {
-                            setDataAndType(uri, "image/*")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Edit Image"))
-                    } catch (_: Exception) {}
+                    if (file.path.startsWith("/")) {
+                        onEditClick()
+                    } else {
+                        try {
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                File(file.path)
+                            )
+                            val intent = Intent(Intent.ACTION_EDIT).apply {
+                                setDataAndType(uri, "image/*")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Edit Image"))
+                        } catch (_: Exception) {}
+                    }
                 }
             )
 

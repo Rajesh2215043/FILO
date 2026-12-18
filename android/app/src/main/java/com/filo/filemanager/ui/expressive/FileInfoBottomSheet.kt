@@ -1,7 +1,10 @@
 package com.filo.filemanager.ui.expressive
 
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,16 +13,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,6 +38,7 @@ import com.filo.filemanager.FileDetails
 import com.filo.filemanager.FileItem
 import com.filo.filemanager.ui.ExpressiveCircularLoader
 import com.filo.filemanager.ui.theme.LocalAppFont
+import kotlinx.coroutines.launch
 
 /**
  * Orion-styled bottom sheet for file/folder details and primary actions (Share / Open With / Rename / Hide / Delete).
@@ -292,6 +302,289 @@ fun FileInfoBottomSheet(
                     color = colors.text,
                     lineHeight = 18.sp
                 )
+            }
+
+            // EXIF Metadata & Privacy Strip + Checksum Verifier (local files only)
+            val resolvedPath = fileDetails?.path ?: file.path
+            if (file.type != "folder" && resolvedPath.startsWith("/")) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FileExifSection(path = resolvedPath)
+                Spacer(modifier = Modifier.height(10.dp))
+                FileChecksumSection(path = resolvedPath)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileExifSection(path: String) {
+    val canExif = remember(path) { FileMetadataUtils.canHaveExif(path) }
+    if (!canExif) return
+    val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exif by remember(path) { mutableStateOf<ExifMetadata?>(null) }
+    var loaded by remember(path) { mutableStateOf(false) }
+    var expanded by remember(path) { mutableStateOf(false) }
+    var stripping by remember { mutableStateOf(false) }
+
+    LaunchedEffect(path) {
+        exif = FileMetadataUtils.readExifMetadata(path)
+        loaded = true
+    }
+
+    val meta = exif ?: return
+    val rows = remember(meta) { meta.toDisplayRows() }
+    if (!loaded || rows.isEmpty()) return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.card)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PhotoCamera,
+                    contentDescription = null,
+                    tint = ExpressiveColors.OrionTeal,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "EXIF Metadata",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = LocalAppFont.current,
+                    color = colors.text
+                )
+                if (meta.hasGps) {
+                    Text(
+                        text = "GPS",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ExpressiveColors.OrionRose,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ExpressiveColors.OrionRose.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = colors.muted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                rows.forEach { (k, v) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(k, fontSize = 12.sp, color = colors.muted, fontFamily = LocalAppFont.current)
+                        Text(
+                            v,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (k.startsWith("Location")) ExpressiveColors.OrionRose else colors.text,
+                            fontFamily = LocalAppFont.current,
+                            textAlign = TextAlign.End
+                        )
+                    }
+                }
+                if (FileMetadataUtils.canStripExif(path)) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            if (!stripping) {
+                                stripping = true
+                                scope.launch {
+                                    val ok = FileMetadataUtils.shareWithoutLocation(context, path)
+                                    stripping = false
+                                    if (!ok) {
+                                        Toast.makeText(context, "Could not strip EXIF metadata", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Outlined.LocationOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            if (stripping) "Preparing clean copy…" else "Share without EXIF & GPS",
+                            fontSize = 12.5.sp,
+                            fontFamily = LocalAppFont.current
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileChecksumSection(path: String) {
+    val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var checksums by remember(path) { mutableStateOf<FileChecksums?>(null) }
+    var computing by remember(path) { mutableStateOf(false) }
+    var compareInput by remember(path) { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.card)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Fingerprint,
+                    contentDescription = null,
+                    tint = ExpressiveColors.OrionPurple,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Checksums",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = LocalAppFont.current,
+                    color = colors.text
+                )
+            }
+            if (checksums == null) {
+                TextButton(
+                    onClick = {
+                        if (!computing) {
+                            computing = true
+                            scope.launch {
+                                checksums = FileMetadataUtils.computeChecksums(path)
+                                computing = false
+                            }
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                ) {
+                    if (computing) {
+                        ExpressiveCircularLoader(size = 14.dp, strokeWidth = 2.dp, color = colors.accent)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Hashing…", fontSize = 12.sp)
+                    } else {
+                        Text("Calculate", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        val h = checksums
+        if (h != null) {
+            listOf("MD5" to h.md5, "SHA-1" to h.sha1, "SHA-256" to h.sha256).forEach { (algo, value) ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.container)
+                        .clickable {
+                            clipboard.setText(AnnotatedString(value))
+                            Toast.makeText(context, "$algo copied", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(algo, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.muted)
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy $algo", tint = colors.muted, modifier = Modifier.size(14.dp))
+                    }
+                    Text(
+                        text = value,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = colors.text,
+                        lineHeight = 14.sp
+                    )
+                }
+            }
+
+            val cleanCompare = compareInput.trim().lowercase()
+            val matchedAlgo = when (cleanCompare) {
+                "" -> null
+                h.md5 -> "MD5"
+                h.sha1 -> "SHA-1"
+                h.sha256 -> "SHA-256"
+                else -> "NONE"
+            }
+
+            OutlinedTextField(
+                value = compareInput,
+                onValueChange = { compareInput = it },
+                placeholder = { Text("Paste hash to verify…", fontSize = 12.sp) },
+                singleLine = true,
+                textStyle = LocalTextStyle.current.copy(fontSize = 11.5.sp, fontFamily = FontFamily.Monospace),
+                trailingIcon = {
+                    IconButton(onClick = {
+                        compareInput = clipboard.getText()?.text?.trim().orEmpty()
+                    }) {
+                        Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste", modifier = Modifier.size(18.dp))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+            if (matchedAlgo != null) {
+                val isMatch = matchedAlgo != "NONE"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isMatch) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                        contentDescription = null,
+                        tint = if (isMatch) ExpressiveColors.OrionGreen else ExpressiveColors.OrionRose,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (isMatch) "Verified match ($matchedAlgo)" else "Mismatch — hash does not match MD5, SHA-1, or SHA-256",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isMatch) ExpressiveColors.OrionGreen else ExpressiveColors.OrionRose
+                    )
+                }
             }
         }
     }
