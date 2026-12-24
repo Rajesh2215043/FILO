@@ -103,7 +103,7 @@ fun FolderPickerDialog(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Select location",
+                        text = stringResource(R.string.common_select_location),
                         fontFamily = LocalAppFont.current,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,

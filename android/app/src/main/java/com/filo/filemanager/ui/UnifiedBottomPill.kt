@@ -263,7 +263,7 @@ fun OrganisePendingPill(
                     )
                 }
                 Text(
-                    text = "Ready to organise Downloads",
+                    text = stringResource(R.string.pill_ready_organise),
                     fontFamily = LocalAppFont.current,
                     fontSize = 12.sp,
                     color = colors.muted
@@ -293,7 +293,7 @@ fun OrganisePendingPill(
                 Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = colors.ink, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Organise",
+                    text = stringResource(R.string.pill_organise),
                     fontFamily = LocalAppFont.current,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -463,7 +463,7 @@ fun ClipboardArmedPill(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Cancel clipboard",
+                    contentDescription = stringResource(R.string.pill_cancel_clipboard),
                     tint = colors.text,
                     modifier = Modifier.size(18.dp)
                 )

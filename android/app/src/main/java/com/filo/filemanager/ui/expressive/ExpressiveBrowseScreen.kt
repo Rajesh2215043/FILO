@@ -133,6 +133,7 @@ fun ExpressiveBrowseScreen(
     }
 
     val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
     var showSortSheet by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }
@@ -158,9 +159,10 @@ fun ExpressiveBrowseScreen(
         state.smbState.savedConnections,
         state.ftpState.savedConnections,
         state.sftpState.savedConnections,
-        state.webDavState.savedConnections
+        state.webDavState.savedConnections,
+        context
     ) {
-        getConnectedStorages(state)
+        getConnectedStorages(state, context)
     }
 
     val pages = remember(connectedStorages) {
@@ -251,9 +253,9 @@ fun ExpressiveBrowseScreen(
     }
 
     val headerSubtitle = when (currentPageObj) {
-        is BrowseStoragePage.ConnectPrompt -> "Connect storage"
+        is BrowseStoragePage.ConnectPrompt -> stringResource(R.string.browse_connect_storage)
         is BrowseStoragePage.Storage -> currentPageObj.item.name
-        null -> activeStorageItem?.name ?: "Internal storage"
+        null -> activeStorageItem?.name ?: stringResource(R.string.internal_storage)
     }
 
     val currentStorageRoot = when {
@@ -360,7 +362,7 @@ fun ExpressiveBrowseScreen(
                     )
                     Icon(
                         imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = "Switch storage",
+                        contentDescription = stringResource(R.string.switch_storage),
                         tint = colors.muted,
                         modifier = Modifier.size(18.dp)
                     )
@@ -417,12 +419,12 @@ fun ExpressiveBrowseScreen(
                     ) {
                         Icon(
                             imageVector = if (isCurrentLocationPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                            contentDescription = if (isCurrentLocationPinned) "Unpin from Home" else "Pin to Home",
+                            contentDescription = if (isCurrentLocationPinned) stringResource(R.string.post_unpin_home) else stringResource(R.string.post_pin_home),
                             tint = if (isCurrentLocationPinned) colors.ink else colors.accent,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = if (isCurrentLocationPinned) "Pinned" else "Pin",
+                            text = if (isCurrentLocationPinned) stringResource(R.string.pinned_badge) else stringResource(R.string.pin_file),
                             fontFamily = LocalAppFont.current,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -432,7 +434,7 @@ fun ExpressiveBrowseScreen(
                     }
 
                     Text(
-                        text = "${state.files.size} items",
+                        text = stringResource(R.string.home_n_items, state.files.size),
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.sp,
                         color = colors.muted
@@ -496,7 +498,7 @@ fun ExpressiveBrowseScreen(
 
                 OrionFilterIconButton(
                     icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
-                    contentDescription = "Toggle view",
+                    contentDescription = stringResource(R.string.common_toggle_view),
                     onClick = { onAction(AppAction.ToggleViewMode) }
                 )
             }
@@ -1287,7 +1289,7 @@ private fun ConnectCloudPromptContent(
         item(key = "cloud_providers_title") {
             OrionSectionHeader(
                 title = stringResource(R.string.cloud_network_drives),
-                subtitle = "Swipe to switch connected drives once linked",
+                subtitle = stringResource(R.string.browse_swipe_switch_hint),
                 modifier = Modifier.padding(horizontal = 0.dp)
             )
         }
@@ -1428,7 +1430,7 @@ internal fun BrowseListRow(
         }
 
         IconButton(onClick = onMenuClick, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = colors.muted, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.common_menu), tint = colors.muted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -1499,7 +1501,7 @@ internal fun BrowseGridCard(
         ) {
             Icon(
                 Icons.Default.MoreVert,
-                contentDescription = "Menu",
+                contentDescription = stringResource(R.string.common_menu),
                 tint = colors.muted,
                 modifier = Modifier.size(if (columns >= 4) 14.dp else 16.dp)
             )

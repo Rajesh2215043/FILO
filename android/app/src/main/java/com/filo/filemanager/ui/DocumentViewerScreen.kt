@@ -832,7 +832,7 @@ fun DocumentViewerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Pages ($pageCount)",
+                            text = stringResource(R.string.doc_pages_count, pageCount),
                             fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = LocalAppFont.current,
@@ -848,7 +848,7 @@ fun DocumentViewerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.common_close),
                                 tint = colors.text,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1427,7 +1427,7 @@ private fun ExpressiveDocTopBar(
                 IconButton(onClick = { haptics.tap(); onResetZoom() }) {
                     Icon(
                         imageVector = Icons.Outlined.FitScreen,
-                        contentDescription = "Reset zoom",
+                        contentDescription = stringResource(R.string.doc_reset_zoom),
                         tint = colors.accent
                     )
                 }
@@ -1460,7 +1460,7 @@ private fun ExpressiveDocTopBar(
             IconButton(onClick = onToggleInvert) {
                 Icon(
                     imageVector = if (invertColors) Icons.Filled.DarkMode else Icons.Outlined.DarkMode,
-                    contentDescription = "Night reading",
+                    contentDescription = stringResource(R.string.doc_night_reading),
                     tint = if (invertColors) colors.accent else colors.text
                 )
             }
@@ -1477,7 +1477,7 @@ private fun ExpressiveDocTopBar(
                 IconButton(onClick = onOpenPagesGrid) {
                     Icon(
                         imageVector = Icons.Outlined.GridView,
-                        contentDescription = "Pages",
+                        contentDescription = stringResource(R.string.doc_pages),
                         tint = colors.text
                     )
                 }
@@ -1741,7 +1741,7 @@ private fun PdfPasswordUnlockView(
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Password protected PDF",
+                text = stringResource(R.string.doc_password_protected),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = LocalAppFont.current,
@@ -1895,9 +1895,9 @@ private fun PdfErrorView(
                 else -> Icons.Outlined.PictureAsPdf
             }
             val errorTitle = when (ext) {
-                "pptx", "pptm", "ppt", "ppsx", "pps", "odp" -> "Couldn't open presentation"
-                "docx", "doc" -> "Couldn't open document"
-                else -> "Couldn't open PDF"
+                "pptx", "pptm", "ppt", "ppsx", "pps", "odp" -> stringResource(R.string.post_doc_presentation_error)
+                "docx", "doc" -> stringResource(R.string.post_doc_document_error)
+                else -> stringResource(R.string.doc_cant_open)
             }
             OrionTonalIcon(
                 icon = errorIcon,
@@ -1938,7 +1938,7 @@ private fun PdfErrorView(
                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Open in External App",
+                    text = stringResource(R.string.doc_open_external),
                     fontFamily = LocalAppFont.current,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -2224,7 +2224,7 @@ private fun ExpressiveDocBottomSheet(
             ) {
                 DocActionCard(
                     icon = Icons.Outlined.Share,
-                    label = "Share",
+                    label = stringResource(R.string.share),
                     onClick = {
                         val uri = FileProvider.getUriForFile(
                             context,
@@ -2243,14 +2243,14 @@ private fun ExpressiveDocBottomSheet(
 
                 DocActionCard(
                     icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                    label = "Open",
+                    label = stringResource(R.string.open_action),
                     onClick = { openDocExternally(context, fileItem) }
                 )
 
                 val isFav = fileItem.isPinned
                 DocActionCard(
                     icon = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    label = if (isFav) "Unfav" else "Fav",
+                    label = if (isFav) stringResource(R.string.post_unfavorite) else stringResource(R.string.favorite_action),
                     isHighlight = isFav,
                     onClick = { onAction(AppAction.TogglePin(fileItem.path)) }
                 )
@@ -2258,7 +2258,7 @@ private fun ExpressiveDocBottomSheet(
                 if (ext == "pdf") {
                     DocActionCard(
                         icon = Icons.Outlined.IosShare,
-                        label = "Export",
+                        label = stringResource(R.string.post_export),
                         onClick = onExportClick
                     )
                 }
@@ -2266,7 +2266,7 @@ private fun ExpressiveDocBottomSheet(
                 if (ext == "pdf" || ext in setOf("pptx", "pptm", "ppt", "ppsx", "pps", "odp", "docx")) {
                     DocActionCard(
                         icon = Icons.Outlined.Print,
-                        label = "Print",
+                        label = stringResource(R.string.doc_print),
                         onClick = onPrintClick
                     )
                 }
@@ -2274,18 +2274,18 @@ private fun ExpressiveDocBottomSheet(
                 if (onCopyAllTextClick != null) {
                     DocActionCard(
                         icon = Icons.Outlined.Notes,
-                        label = "Copy Text",
+                        label = stringResource(R.string.post_copy_text),
                         onClick = onCopyAllTextClick
                     )
                 }
 
                 DocActionCard(
                     icon = Icons.Outlined.ContentCopy,
-                    label = "Copy Path",
+                    label = stringResource(R.string.doc_copy_path),
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("File Path", fileItem.path))
-                        onAction(AppAction.ShowToast("Path copied"))
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.doc_file_path), fileItem.path))
+                        onAction(AppAction.ShowToast(context.getString(R.string.msg_path_copied)))
                     }
                 )
             }
@@ -2326,7 +2326,7 @@ private fun ExpressiveDocBottomSheet(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "$sizeFormatted · ${ext.uppercase()} · Page ${currentPage + 1} of $pageCount",
+                    text = stringResource(R.string.doc_meta_line, sizeFormatted, ext.uppercase(), currentPage + 1, pageCount),
                     fontSize = 12.sp,
                     fontFamily = LocalAppFont.current,
                     color = colors.muted,
@@ -2419,13 +2419,13 @@ private fun ExpressiveDocDetailsCard(fileItem: FileItem, pageCount: Int) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DocDetailItem(
-                label = "Modified",
+                label = stringResource(R.string.date_modified_label),
                 value = modifiedFormatted,
                 icon = Icons.Outlined.CalendarToday,
                 modifier = Modifier.weight(1f)
             )
             DocDetailItem(
-                label = "Format",
+                label = stringResource(R.string.img_format),
                 value = ext,
                 icon = Icons.Outlined.Description,
                 modifier = Modifier.weight(0.6f)
@@ -2437,13 +2437,13 @@ private fun ExpressiveDocDetailsCard(fileItem: FileItem, pageCount: Int) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DocDetailItem(
-                label = "Pages",
+                label = stringResource(R.string.doc_pages),
                 value = "$pageCount",
                 icon = Icons.AutoMirrored.Outlined.MenuBook,
                 modifier = Modifier.weight(1f)
             )
             DocDetailItem(
-                label = "Size",
+                label = stringResource(R.string.sort_size_label),
                 value = sizeFormatted,
                 icon = Icons.Outlined.Storage,
                 modifier = Modifier.weight(0.6f)

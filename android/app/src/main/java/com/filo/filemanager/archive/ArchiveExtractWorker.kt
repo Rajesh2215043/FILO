@@ -165,7 +165,7 @@ class ArchiveExtractWorker(
     ): ForegroundInfo {
         val notification = NotificationCompat.Builder(context, channelId)
             .setContentTitle(title)
-            .setContentText("Extracting... $progress%")
+            .setContentText(context.getString(R.string.archive_extracting_percent, progress))
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setProgress(max, progress, false)
             .setOngoing(true)
@@ -184,7 +184,7 @@ class ArchiveExtractWorker(
     ) {
         val notification = NotificationCompat.Builder(context, channelId)
             .setContentTitle(title)
-            .setContentText("Extracting... $filesDone / $filesTotal files")
+            .setContentText(context.getString(R.string.archive_files_progress, filesDone, filesTotal))
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setProgress(100, progress, false)
             .setOngoing(true)
@@ -205,7 +205,7 @@ class ArchiveExtractWorker(
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setContentTitle(title)
-            .setContentText("Extraction complete")
+            .setContentText(context.getString(R.string.archive_extraction_complete))
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setAutoCancel(true)
             .addAction(android.R.drawable.ic_menu_view, "View", pendingIntent)
@@ -217,7 +217,7 @@ class ArchiveExtractWorker(
     private fun showErrorNotification(title: String, error: String) {
         val notification = NotificationCompat.Builder(context, channelId)
             .setContentTitle(title)
-            .setContentText("Extraction failed: $error")
+            .setContentText(context.getString(R.string.archive_extraction_failed_msg, error))
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setAutoCancel(true)
             .build()

@@ -1,6 +1,7 @@
 package com.filo.filemanager.ui.expressive
 
 import android.text.format.Formatter
+import com.filo.filemanager.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -67,7 +69,7 @@ fun IncomingTransferBottomSheet(
             )
 
             OrionSheetTitle(
-                title = "Incoming Transfer",
+                title = stringResource(R.string.transfer_incoming),
                 subtitle = "${request.sender.alias} · ${request.senderIp}",
                 icon = deviceIcon,
                 accent = ExpressiveColors.OrionTeal
@@ -78,7 +80,7 @@ fun IncomingTransferBottomSheet(
             OrionInfoCard(
                 icon = Icons.Outlined.Download,
                 title = "${request.files.size} file${if (request.files.size > 1) "s" else ""} ($totalSizeFormatted)",
-                body = "Files will be saved to Downloads/FILOReceived",
+                body = stringResource(R.string.transfer_save_to),
                 accent = ExpressiveColors.OrionTeal,
                 modifier = Modifier.padding(horizontal = 24.dp)
             )
@@ -152,7 +154,7 @@ fun IncomingTransferBottomSheet(
                     )
                 ) {
                     Text(
-                        text = "Decline",
+                        text = stringResource(R.string.transfer_decline),
                         fontFamily = LocalAppFont.current,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium
@@ -171,7 +173,7 @@ fun IncomingTransferBottomSheet(
                     )
                 ) {
                     Text(
-                        text = "Accept",
+                        text = stringResource(R.string.transfer_accept),
                         fontFamily = LocalAppFont.current,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold

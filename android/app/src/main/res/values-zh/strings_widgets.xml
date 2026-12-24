@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_storage_title">FILO 存储空间</string>
+    <string name="widget_storage_placeholder" formatted="false">--%</string>
+    <string name="widget_storage_loading">正在计算…</string>
+    <string name="widget_storage_free">可用 %1$.1f GB / 共 %2$.1f GB</string>
+    <string name="widget_quick_cleaner">清理</string>
+</resources>

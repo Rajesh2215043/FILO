@@ -27,6 +27,7 @@ import java.util.Locale
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.accounts.Account
+import com.filo.filemanager.data.appLanguageResourceContext
 import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
@@ -76,6 +77,12 @@ data class InstalledAppItem(
     val isSystemApp: Boolean,
     val isLaunchable: Boolean
 )
+
+internal fun sanitizeBackupFileName(appName: String, versionName: String, ext: String): String {
+    val safeName = appName.replace(Regex("[^\\p{L}\\p{M}\\p{N}._ -]"), "_").trim().ifEmpty { "app" }
+    val safeVer = versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim().ifEmpty { "1.0" }
+    return "${safeName}_v${safeVer}.$ext"
+}
 
 fun suggestNonConflictingName(originalName: String, existingNames: Set<String>): String {
     val isHidden = originalName.startsWith(".")
@@ -406,7 +413,7 @@ class FileRepository(private val context: Context) {
     }
     
             fun uninstallApkSilent(packageName: String): Pair<Boolean, String> {
-        if (!hasShizuku()) return Pair(false, "No Shizuku")
+        if (!hasShizuku()) return Pair(false, context.appLanguageResourceContext().getString(R.string.shizuku_not_detected))
         return runShizukuCommandWithOutput("cmd package uninstall $packageName")
     }
 
@@ -417,7 +424,7 @@ class FileRepository(private val context: Context) {
     }
 
     fun installApkSilent(path: String, downgrade: Boolean): Pair<Boolean, String> {
-        if (!hasShizuku()) return Pair(false, "No Shizuku")
+        if (!hasShizuku()) return Pair(false, context.appLanguageResourceContext().getString(R.string.shizuku_not_detected))
         
         // We use 'cmd package install' with a piped stream (-S) from 'cat'.
         // 1. 'cat' runs as shell, which can read the FUSE filesystem (avoiding SELinux denials).
@@ -3016,12 +3023,6 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
         result.sortedBy { it.appName.lowercase(Locale.getDefault()) }
     }
 
-    private fun sanitizeBackupFileName(appName: String, versionName: String, ext: String): String {
-        val safeName = appName.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifEmpty { "app" }
-        val safeVer = versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim().ifEmpty { "1.0" }
-        return "${safeName}_v${safeVer}.$ext"
-    }
-
     private fun writeInstalledAppArchive(app: InstalledAppItem, output: java.io.OutputStream) {
         if (app.splitApkPaths.isEmpty()) {
             File(app.apkPath).inputStream().use { input ->
@@ -3093,8 +3094,9 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
 
     suspend fun backupInstalledAppToSaf(app: InstalledAppItem, treeUri: Uri): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            val strings = context.appLanguageResourceContext()
             val tree = DocumentFile.fromTreeUri(context, treeUri)
-                ?: throw IllegalStateException("Selected folder is no longer accessible.")
+                ?: throw IllegalStateException(strings.getString(R.string.installed_apps_folder_inaccessible))
             val ext = if (app.splitApkPaths.isEmpty()) "apk" else "apks"
             val mime = if (ext == "apk") "application/vnd.android.package-archive" else "application/octet-stream"
             val desiredName = sanitizeBackupFileName(app.appName, app.versionName, ext)
@@ -3108,11 +3110,11 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
                 finalName = "$base ($counter).$ext"
             }
             val doc = tree.createFile(mime, finalName)
-                ?: throw IllegalStateException("Failed to create \"$finalName\"")
+                ?: throw IllegalStateException(strings.getString(R.string.installed_apps_create_file_failed, finalName))
             context.contentResolver.openOutputStream(doc.uri)?.use { out ->
                 writeInstalledAppArchive(app, out)
                 out.flush()
-            } ?: throw IllegalStateException("Unable to open output stream")
+            } ?: throw IllegalStateException(strings.getString(R.string.installed_apps_output_failed))
             doc.name ?: finalName
         }
     }

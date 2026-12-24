@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.filo.filemanager.R
 import com.filo.filemanager.FileDetails
 import com.filo.filemanager.FileItem
 import com.filo.filemanager.ui.ExpressiveCircularLoader
@@ -126,7 +128,7 @@ fun FileInfoBottomSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.common_close),
                         tint = colors.text,
                         modifier = Modifier.size(18.dp)
                     )
@@ -148,28 +150,28 @@ fun FileInfoBottomSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OrionActionTile(
-                        title = "Share",
+                        title = stringResource(R.string.share),
                         icon = Icons.Outlined.Share,
                         accent = ExpressiveColors.OrionBlue,
                         onClick = onShare
                     )
                     if (file.type != "folder" && onOpenWith != null) {
                         OrionActionTile(
-                            title = "Open With",
+                            title = stringResource(R.string.post_open_with),
                             icon = Icons.AutoMirrored.Outlined.OpenInNew,
                             accent = ExpressiveColors.OrionGreen,
                             onClick = onOpenWith
                         )
                     }
                     OrionActionTile(
-                        title = "Rename",
+                        title = stringResource(R.string.rename_action),
                         icon = Icons.Outlined.Edit,
                         accent = ExpressiveColors.OrionAmber,
                         onClick = onRename
                     )
                     if (onTogglePin != null) {
                         OrionActionTile(
-                            title = if (isPinned) "Unpin" else "Pin",
+                            title = if (isPinned) stringResource(R.string.post_unpin) else stringResource(R.string.pin_file),
                             icon = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                             accent = ExpressiveColors.OrionAmber,
                             onClick = onTogglePin
@@ -177,7 +179,7 @@ fun FileInfoBottomSheet(
                     }
                     if (onExport != null) {
                         OrionActionTile(
-                            title = "Export",
+                            title = stringResource(R.string.post_export),
                             icon = Icons.Outlined.IosShare,
                             accent = ExpressiveColors.OrionTeal,
                             onClick = onExport
@@ -185,13 +187,13 @@ fun FileInfoBottomSheet(
                     }
                     val isHidden = file.name.startsWith(".")
                     OrionActionTile(
-                        title = if (isHidden) "Unhide" else "Hide",
+                        title = if (isHidden) stringResource(R.string.post_unhide) else stringResource(R.string.post_hide),
                         icon = if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                         accent = ExpressiveColors.OrionPurple,
                         onClick = onToggleHide
                     )
                     OrionActionTile(
-                        title = "Delete",
+                        title = stringResource(R.string.delete_label),
                         icon = Icons.Outlined.Delete,
                         accent = ExpressiveColors.OrionRose,
                         onClick = onDelete
@@ -218,7 +220,7 @@ fun FileInfoBottomSheet(
                     ) {
                         ExpressiveCircularLoader(size = 20.dp, strokeWidth = 2.5.dp, color = colors.accent)
                         Text(
-                            text = "Loading details…",
+                            text = stringResource(R.string.common_loading_details),
                             fontSize = 13.sp,
                             fontFamily = LocalAppFont.current,
                             color = colors.muted
@@ -289,7 +291,7 @@ fun FileInfoBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Location",
+                    text = stringResource(R.string.common_location),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = LocalAppFont.current,
@@ -365,7 +367,7 @@ private fun FileExifSection(path: String) {
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "EXIF Metadata",
+                    text = stringResource(R.string.post_exif),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = LocalAppFont.current,
@@ -478,7 +480,7 @@ private fun FileChecksumSection(path: String) {
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Checksums",
+                    text = stringResource(R.string.post_checksums),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = LocalAppFont.current,
@@ -529,7 +531,7 @@ private fun FileChecksumSection(path: String) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(algo, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.muted)
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy $algo", tint = colors.muted, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.set_copy_title, algo), tint = colors.muted, modifier = Modifier.size(14.dp))
                     }
                     Text(
                         text = value,
@@ -560,7 +562,7 @@ private fun FileChecksumSection(path: String) {
                     IconButton(onClick = {
                         compareInput = clipboard.getText()?.text?.trim().orEmpty()
                     }) {
-                        Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.ContentPaste, contentDescription = stringResource(R.string.post_paste), modifier = Modifier.size(18.dp))
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),

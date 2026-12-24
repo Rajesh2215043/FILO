@@ -360,7 +360,7 @@ fun VideoPlayerScreen(
 
     if (showDeleteConfirm) {
         ExpressiveConfirmationSheet(
-            title = "Delete \"${currentFile.name}\"?",
+            title = stringResource(R.string.video_delete_title, currentFile.name),
             subtitle = stringResource(R.string.delete_warning_undone),
             confirmLabel = stringResource(R.string.delete_action),
             cancelLabel = stringResource(R.string.cancel),
@@ -497,7 +497,7 @@ fun VideoPlayerScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Couldn't play video",
+                    text = stringResource(R.string.video_cant_play),
                     fontFamily = LocalAppFont.current,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -525,7 +525,7 @@ fun VideoPlayerScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Open with another app", fontFamily = LocalAppFont.current, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.video_open_other_app), fontFamily = LocalAppFont.current, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         } else if (isBuffering && !showControls) {
@@ -603,8 +603,8 @@ fun VideoPlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Outlined.LockOpen, contentDescription = "Unlock", tint = Color.White, modifier = Modifier.size(18.dp))
-                    Text("Tap to unlock", fontFamily = LocalAppFont.current, fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                    Icon(Icons.Outlined.LockOpen, contentDescription = stringResource(R.string.unlock_action), tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.video_tap_to_unlock), fontFamily = LocalAppFont.current, fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -646,7 +646,7 @@ fun VideoPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = stringResource(R.string.common_back),
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -764,7 +764,7 @@ fun VideoPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Lock,
-                                contentDescription = "Lock controls",
+                                contentDescription = stringResource(R.string.video_lock_controls),
                                 tint = Color.White,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -786,7 +786,7 @@ fun VideoPlayerScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More options",
+                                    contentDescription = stringResource(R.string.more_options),
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -800,7 +800,7 @@ fun VideoPlayerScreen(
                             ) {
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.Outlined.Share, null, tint = Color.White) },
-                                    text = { Text("Share", fontFamily = LocalAppFont.current, color = Color.White) },
+                                    text = { Text(stringResource(R.string.share), fontFamily = LocalAppFont.current, color = Color.White) },
                                     onClick = {
                                         showMoreMenu = false
                                         shareVideoFile(context, currentFile)
@@ -808,7 +808,7 @@ fun VideoPlayerScreen(
                                 )
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = Color.White) },
-                                    text = { Text("Open with external player", fontFamily = LocalAppFont.current, color = Color.White) },
+                                    text = { Text(stringResource(R.string.video_open_external), fontFamily = LocalAppFont.current, color = Color.White) },
                                     onClick = {
                                         showMoreMenu = false
                                         activePlayer.pause()
@@ -817,7 +817,7 @@ fun VideoPlayerScreen(
                                 )
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = ExpressiveTokens.OrionRose) },
-                                    text = { Text("Delete", fontFamily = LocalAppFont.current, color = ExpressiveTokens.OrionRose) },
+                                    text = { Text(stringResource(R.string.delete_label), fontFamily = LocalAppFont.current, color = ExpressiveTokens.OrionRose) },
                                     onClick = {
                                         showMoreMenu = false
                                         showDeleteConfirm = true
@@ -859,7 +859,7 @@ fun VideoPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SkipPrevious,
-                                contentDescription = "Previous",
+                                contentDescription = stringResource(R.string.previous_track),
                                 tint = Color.White.copy(alpha = if (hasPrev) 1f else 0.35f),
                                 modifier = Modifier.size(26.dp)
                             )
@@ -882,7 +882,7 @@ fun VideoPlayerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Replay10,
-                            contentDescription = "Rewind 10s",
+                            contentDescription = stringResource(R.string.video_rewind_10s),
                             tint = Color.White,
                             modifier = Modifier.size(25.dp)
                         )
@@ -938,7 +938,7 @@ fun VideoPlayerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Forward10,
-                            contentDescription = "Forward 10s",
+                            contentDescription = stringResource(R.string.video_forward_10s),
                             tint = Color.White,
                             modifier = Modifier.size(25.dp)
                         )
@@ -959,7 +959,7 @@ fun VideoPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SkipNext,
-                                contentDescription = "Next",
+                                contentDescription = stringResource(R.string.next_track),
                                 tint = Color.White.copy(alpha = if (hasNext) 1f else 0.35f),
                                 modifier = Modifier.size(26.dp)
                             )
