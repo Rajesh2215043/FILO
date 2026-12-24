@@ -230,7 +230,7 @@ class NearbyShareService : Service() {
                 "Nearby Share",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps Nearby Share discovery and file transfer active"
+                description = getString(R.string.nearby_service_desc)
                 setShowBadge(false)
             }
             notificationManager.createNotificationChannel(channel)

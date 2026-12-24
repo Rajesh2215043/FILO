@@ -149,7 +149,7 @@ fun ImageViewerScreen(
 
     if (showDeleteConfirm && currentFile != null) {
         ExpressiveConfirmationSheet(
-            title = "Delete \"${currentFile.name}\"?",
+            title = stringResource(R.string.img_delete_title, currentFile.name),
             subtitle = stringResource(R.string.delete_warning_undone),
             confirmLabel = stringResource(R.string.delete_action),
             cancelLabel = stringResource(R.string.cancel),
@@ -549,7 +549,7 @@ private fun AestheticImageTopBar(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = stringResource(R.string.common_back),
                 tint = Color.White,
                 modifier = Modifier.size(20.dp)
             )
@@ -571,7 +571,7 @@ private fun AestheticImageTopBar(
             )
             Spacer(modifier = Modifier.height(1.dp))
             Text(
-                text = "${currentIndex + 1} of $totalCount · $sizeFormatted",
+                text = stringResource(R.string.img_of_count, currentIndex + 1, totalCount, sizeFormatted),
                 fontFamily = LocalAppFont.current,
                 fontSize = 12.sp,
                 color = Color.White.copy(alpha = 0.72f),
@@ -650,7 +650,7 @@ private fun AestheticImageTopBar(
         ) {
             Icon(
                 imageVector = Icons.Outlined.Info,
-                contentDescription = "Details",
+                contentDescription = stringResource(R.string.details_title),
                 tint = Color.White,
                 modifier = Modifier.size(20.dp)
             )
@@ -685,7 +685,7 @@ private fun AestheticFloatingActionDock(
         ) {
             DockActionButton(
                 icon = Icons.Outlined.Share,
-                label = "Share",
+                label = stringResource(R.string.share),
                 onClick = {
                     haptics.tap()
                     try {
@@ -712,7 +712,7 @@ private fun AestheticFloatingActionDock(
 
             DockActionButton(
                 icon = Icons.Outlined.Edit,
-                label = "Edit",
+                label = stringResource(R.string.edit_action),
                 onClick = {
                     haptics.tap()
                     if (file.path.startsWith("/")) {
@@ -736,7 +736,7 @@ private fun AestheticFloatingActionDock(
 
             DockActionButton(
                 icon = Icons.Outlined.Wallpaper,
-                label = "Set as",
+                label = stringResource(R.string.img_set_as),
                 onClick = {
                     haptics.tap()
                     try {
@@ -750,14 +750,14 @@ private fun AestheticFloatingActionDock(
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             putExtra("mimeType", "image/*")
                         }
-                        context.startActivity(Intent.createChooser(intent, "Set as"))
+                        context.startActivity(Intent.createChooser(intent, context.getString(R.string.img_set_as)))
                     } catch (_: Exception) {}
                 }
             )
 
             DockActionButton(
                 icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                label = "Open",
+                label = stringResource(R.string.open_action),
                 onClick = {
                     haptics.tap()
                     openImageExternally(context, file)
@@ -766,7 +766,7 @@ private fun AestheticFloatingActionDock(
 
             DockActionButton(
                 icon = Icons.Outlined.Delete,
-                label = "Delete",
+                label = stringResource(R.string.delete_label),
                 tint = ExpressiveTokens.OrionRose,
                 onClick = onDeleteClick
             )
@@ -848,7 +848,7 @@ private fun AestheticImageDetailsSheetContent(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$sizeFormatted · ${exifData.dimensions ?: ext}",
+                    text = stringResource(R.string.img_size_dim, sizeFormatted, exifData.dimensions ?: ext),
                     fontFamily = LocalAppFont.current,
                     fontSize = 12.5.sp,
                     color = colors.muted
@@ -867,13 +867,13 @@ private fun AestheticImageDetailsSheetContent(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveDetailItem(
-                    label = "Modified",
+                    label = stringResource(R.string.date_modified_label),
                     value = modifiedFormatted,
                     icon = Icons.Outlined.CalendarToday,
                     modifier = Modifier.weight(1f)
                 )
                 ExpressiveDetailItem(
-                    label = "Format",
+                    label = stringResource(R.string.img_format),
                     value = ext,
                     icon = Icons.Outlined.Image,
                     modifier = Modifier.weight(0.6f)
@@ -881,13 +881,13 @@ private fun AestheticImageDetailsSheetContent(
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveDetailItem(
-                    label = "Resolution",
+                    label = stringResource(R.string.img_resolution),
                     value = exifData.dimensions ?: "—",
                     icon = Icons.Outlined.AspectRatio,
                     modifier = Modifier.weight(1f)
                 )
                 ExpressiveDetailItem(
-                    label = "Size",
+                    label = stringResource(R.string.sort_size_label),
                     value = sizeFormatted,
                     icon = Icons.Outlined.Storage,
                     modifier = Modifier.weight(0.6f)
@@ -895,7 +895,7 @@ private fun AestheticImageDetailsSheetContent(
             }
             if (exifData.source != null) {
                 ExpressiveDetailItem(
-                    label = "Camera",
+                    label = stringResource(R.string.img_camera),
                     value = exifData.source,
                     icon = Icons.Outlined.CameraAlt,
                     modifier = Modifier.fillMaxWidth()
@@ -903,7 +903,7 @@ private fun AestheticImageDetailsSheetContent(
             }
             if (exifData.exposure != null) {
                 ExpressiveDetailItem(
-                    label = "Exposure",
+                    label = stringResource(R.string.img_exposure),
                     value = exifData.exposure,
                     icon = Icons.Outlined.Camera,
                     modifier = Modifier.fillMaxWidth()
@@ -933,7 +933,7 @@ private fun AestheticImageDetailsSheetContent(
             Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Open in Gallery",
+                text = stringResource(R.string.img_open_in_gallery),
                 fontFamily = LocalAppFont.current,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold

@@ -1,6 +1,7 @@
 package com.filo.filemanager.ui
 
 import androidx.compose.foundation.BorderStroke
+import com.filo.filemanager.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -33,11 +35,11 @@ data class ApkVersionInfo(
     val versionName: String
 )
 
-enum class LockReason(val message: String) {
-    NOT_INSTALLED("App not installed"),
-    NOT_A_DOWNGRADE("Version mismatch — cannot downgrade"),
-    REQUIRES_SHIZUKU("Shizuku not connected — tap to set up"),
-    NONE("")
+enum class LockReason(@androidx.annotation.StringRes val messageRes: Int) {
+    NOT_INSTALLED(R.string.apk_lock_not_installed),
+    NOT_A_DOWNGRADE(R.string.apk_lock_not_downgrade),
+    REQUIRES_SHIZUKU(R.string.apk_shizuku_not_connected),
+    NONE(0)
 }
 
 data class ModeEvaluation(
@@ -102,9 +104,9 @@ fun SingleApkInstallPopup(
         (modes.downgrade.visible && !modes.downgrade.enabled)
 
     val footerMessage = if (modes.silent.lockReason == LockReason.REQUIRES_SHIZUKU || modes.downgrade.lockReason == LockReason.REQUIRES_SHIZUKU) {
-        LockReason.REQUIRES_SHIZUKU.message
+        stringResource(LockReason.REQUIRES_SHIZUKU.messageRes)
     } else if (modes.downgrade.visible && !modes.downgrade.enabled) {
-        modes.downgrade.lockReason.message
+        stringResource(modes.downgrade.lockReason.messageRes)
     } else {
         ""
     }
@@ -119,7 +121,7 @@ fun SingleApkInstallPopup(
             .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
     ) {
         Text(
-            text = "$appName · $versionText",
+            text = stringResource(R.string.apk_app_version, appName, versionText),
             fontFamily = LocalAppFont.current,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -134,8 +136,8 @@ fun SingleApkInstallPopup(
         InstallRow(
             cornerRoundness = cornerRoundness,
             icon = Icons.Default.ArrowDownward,
-            title = "Normal Install",
-            subtitle = "Uses system package installer",
+            title = stringResource(R.string.apk_normal_install),
+            subtitle = stringResource(R.string.apk_normal_install_sub),
             enabled = modes.normal.enabled,
             onClick = { if (modes.normal.enabled) onNormalInstall() }
         )
@@ -145,8 +147,8 @@ fun SingleApkInstallPopup(
             InstallRow(
                 cornerRoundness = cornerRoundness,
                 icon = Icons.Default.KeyboardDoubleArrowDown,
-                title = "Downgrade",
-                subtitle = "Force install older version",
+                title = stringResource(R.string.apk_downgrade),
+                subtitle = stringResource(R.string.apk_downgrade_sub),
                 enabled = modes.downgrade.enabled,
                 onClick = { if (modes.downgrade.enabled) onDowngradeInstall() }
             )
@@ -157,8 +159,8 @@ fun SingleApkInstallPopup(
             InstallRow(
                 cornerRoundness = cornerRoundness,
                 icon = Icons.Default.Bolt,
-                title = "Silent Install",
-                subtitle = "Background install without prompts",
+                title = stringResource(R.string.apk_silent_install),
+                subtitle = stringResource(R.string.apk_silent_install_sub),
                 enabled = modes.silent.enabled,
                 onClick = { if (modes.silent.enabled) onSilentInstall() }
             )
@@ -246,7 +248,7 @@ fun InstallRow(
         } else if (!enabled) {
             Icon(
                 imageVector = Icons.Default.Lock,
-                contentDescription = "Locked",
+                contentDescription = stringResource(R.string.locked_badge),
                 tint = colors.muted.copy(alpha = 0.6f),
                 modifier = Modifier.size(16.dp)
             )
@@ -297,7 +299,7 @@ fun BatchCountPill(text: String, isCoral: Boolean, showLock: Boolean = false, co
         if (showLock) {
             Icon(
                 imageVector = Icons.Default.Lock,
-                contentDescription = "Locked",
+                contentDescription = stringResource(R.string.locked_badge),
                 tint = colors.muted.copy(alpha = 0.6f),
                 modifier = Modifier.size(15.dp)
             )
@@ -336,7 +338,7 @@ fun BatchApkInstallPopup(
             .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
     ) {
         Text(
-            text = "INSTALL METHOD · $selectedCount APKS SELECTED",
+            text = stringResource(R.string.apk_install_method_header, selectedCount),
             fontFamily = LocalAppFont.current,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -349,8 +351,8 @@ fun BatchApkInstallPopup(
         InstallRow(
             cornerRoundness = cornerRoundness,
             icon = Icons.Default.ArrowDownward,
-            title = "Normal Install",
-            subtitle = "Uses system package installer",
+            title = stringResource(R.string.apk_normal_install),
+            subtitle = stringResource(R.string.apk_normal_install_sub),
             enabled = normalEnabled,
             onClick = onNormalClick,
             trailingContent = { BatchCountPill(normalPillText, normalPillIsCoral, !normalEnabled, cornerRoundness) }
@@ -359,8 +361,8 @@ fun BatchApkInstallPopup(
         InstallRow(
             cornerRoundness = cornerRoundness,
             icon = Icons.Default.KeyboardDoubleArrowDown,
-            title = "Downgrade",
-            subtitle = "Force install older version",
+            title = stringResource(R.string.apk_downgrade),
+            subtitle = stringResource(R.string.apk_downgrade_sub),
             enabled = downgradeEnabled,
             onClick = onDowngradeClick,
             trailingContent = { BatchCountPill(downgradePillText, downgradePillIsCoral, !downgradeEnabled, cornerRoundness) }
@@ -369,8 +371,8 @@ fun BatchApkInstallPopup(
         InstallRow(
             cornerRoundness = cornerRoundness,
             icon = Icons.Default.Bolt,
-            title = "Silent Install",
-            subtitle = "Background install without prompts",
+            title = stringResource(R.string.apk_silent_install),
+            subtitle = stringResource(R.string.apk_silent_install_sub),
             enabled = silentEnabled,
             onClick = onSilentClick,
             trailingContent = { BatchCountPill(silentPillText, silentPillIsCoral, !silentEnabled, cornerRoundness) }
@@ -387,7 +389,7 @@ fun BatchApkInstallPopup(
             ) {
                 Box(modifier = Modifier.size(8.dp).background(ExpressiveColors.OrionRose, CircleShape))
                 Text(
-                    text = "Shizuku not connected — tap to set up",
+                    text = stringResource(R.string.apk_shizuku_not_connected),
                     fontFamily = LocalAppFont.current,
                     fontSize = 11.5.sp,
                     color = ExpressiveColors.OrionRose
@@ -444,8 +446,8 @@ fun BatchInstallSheet(
             )
 
             OrionSheetTitle(
-                title = "$modeName Install",
-                subtitle = "$fileCount packages queued",
+                title = stringResource(R.string.apk_mode_install, modeName),
+                subtitle = stringResource(R.string.apk_packages_queued, fileCount),
                 icon = Icons.Default.Android,
                 accent = ExpressiveColors.OrionAmber
             )
@@ -480,7 +482,7 @@ fun BatchInstallSheet(
                 ) {
                     Box(modifier = Modifier.size(8.dp).background(ExpressiveColors.OrionGreen, CircleShape))
                     Text(
-                        text = "Shizuku connected",
+                        text = stringResource(R.string.apk_shizuku_connected),
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -506,7 +508,7 @@ fun BatchInstallSheet(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.card, contentColor = colors.text),
                     border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha))
                 ) {
-                    Text("Cancel", fontFamily = LocalAppFont.current, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, fontWeight = FontWeight.Medium)
                 }
                 Button(
                     onClick = onInstall,
@@ -516,7 +518,7 @@ fun BatchInstallSheet(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                 ) {
-                    Text("Install $fileCount", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.apk_install_n, fileCount), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -596,7 +598,7 @@ fun BatchApkRow(
             }
         }
         IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Default.Close, contentDescription = "Remove", tint = colors.muted, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.common_remove), tint = colors.muted, modifier = Modifier.size(16.dp))
         }
     }
 }

@@ -1,5 +1,10 @@
 package com.filo.filemanager.data
 
+import android.content.Context
+import android.content.res.Configuration
+import android.os.LocaleList
+import java.util.Locale
+
 data class AppLanguage(
     val tag: String,
     val nativeName: String,
@@ -90,4 +95,17 @@ object AppLanguages {
             englishGloss = "Indonesian"
         )
     )
+}
+
+// Application and widget contexts do not use MainActivity's locale wrapper.
+// Resolve the same saved language for user-facing resources outside Compose.
+internal fun Context.appLanguageResourceContext(): Context {
+    val tag = getSharedPreferences("sift_prefs", Context.MODE_PRIVATE)
+        .getString("app_language", AppLanguages.DEVICE_DEFAULT_TAG)
+    if (tag.isNullOrBlank() || tag == AppLanguages.DEVICE_DEFAULT_TAG) return this
+    val locale = Locale.forLanguageTag(tag)
+    val configuration = Configuration(resources.configuration)
+    if (configuration.locales[0] == locale) return this
+    configuration.setLocales(LocaleList(locale))
+    return createConfigurationContext(configuration)
 }

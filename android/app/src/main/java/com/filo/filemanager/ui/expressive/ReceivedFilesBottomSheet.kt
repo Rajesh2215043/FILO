@@ -77,8 +77,8 @@ fun ReceivedFilesBottomSheet(
             )
 
             OrionSheetTitle(
-                title = if (isSingleFile) "File Received" else "${files.size} Files Received",
-                subtitle = "From ${prompt.peerAlias} · $totalSizeFormatted",
+                title = if (isSingleFile) stringResource(R.string.transfer_file_received) else stringResource(R.string.transfer_n_files_received, files.size),
+                subtitle = stringResource(R.string.transfer_from, prompt.peerAlias, totalSizeFormatted),
                 icon = if (isSingleFile && singleFile != null) getFileCategoryIcon(singleFile.type) else Icons.Outlined.CheckCircle,
                 accent = if (isSingleFile && singleFile != null) ExpressiveColors.categorySemantic(singleFile.type) else ExpressiveColors.OrionGreen
             )
@@ -120,7 +120,7 @@ fun ReceivedFilesBottomSheet(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${singleFile.size} · Saved to FILOReceived",
+                                text = stringResource(R.string.transfer_saved_to, singleFile.size),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 12.sp,
                                 color = colors.muted,
@@ -238,7 +238,7 @@ fun ReceivedFilesBottomSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isSingleFile) "Open File" else "Open Folder",
+                        text = if (isSingleFile) stringResource(R.string.transfer_open_file) else stringResource(R.string.transfer_open_folder),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = LocalAppFont.current

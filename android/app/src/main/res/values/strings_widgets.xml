@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_storage_title">FILO Storage</string>
+    <string name="widget_storage_placeholder" formatted="false">--%</string>
+    <string name="widget_storage_loading">Calculating…</string>
+    <string name="widget_storage_free">%1$.1f GB free of %2$.1f GB</string>
+    <string name="widget_quick_cleaner">Cleaner</string>
+</resources>
